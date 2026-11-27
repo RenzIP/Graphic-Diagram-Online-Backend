@@ -1,38 +1,142 @@
 # BACKEND-CHANGES — audit dan rencana perubahan (B0)
 
-Status: **B0 selesai**. Belum ada migrasi yang diterapkan oleh sesi ini dan belum ada endpoint lama yang diubah. Perubahan kode sejauh ini hanya penambahan perintah seed uji dan satu nama variabel lingkungan di `.env.example`.
+Status: **B0 selesai (ditinjau ulang setelah P7)**. Sesi ini **tidak mengubah kode backend, skema, endpoint, auth, atau RBAC**, dan **tidak menjalankan migrasi apa pun**. Rencana B1–B5 di bawah belum diterapkan. Gerbang backup di Bagian 6 tetap wajib sebelum perintah yang mengubah skema dijalankan.
 
-Catatan lingkungan (setelah Docker tersedia): container `db` lokal memakai `POSTGRES_DB=gradiol`, `POSTGRES_USER=gradiol`, dan volume `postgres_data`; skema `documents`, `document_versions`, `projects`, `user_profiles`, `workspace_members`, `workspaces` sudah ada di situ. Ini yang dipakai sebagai **database development**. Container `backend` yang sudah berjalan mewarisi `SUPABASE_DATABASE_URL` dari `.env` dan **tidak digunakan** untuk seed atau uji tulis. Untuk e2e nyata, proses backend terpisah dijalankan dengan `SUPABASE_DATABASE_URL` yang secara eksplisit mengarah ke DB development lokal, `REDIS_URL` lokal, dan `GRADIOL_SKIP_AUTOMIGRATE=1`. Flag baru ini **hanya** melewati `AutoMigrate(DocumentVersion)` karena skema sudah ada; default tetap memanggil AutoMigrate seperti sebelumnya. Ini bukan perubahan skema, bukan migrasi, dan tidak mengubah endpoint. Gerbang backup di Bagian 4 tetap wajib sebelum perintah migrasi lain. Kata sandi akun uji hanya disuntikkan lewat `E2E_SEED_PASSWORD` di lingkungan lokal dan tidak disimpan di repo.
+Riwayat B0 sebelumnya: `b36c23e` (audit awal + seed uji), `286a10e` (`GRADIOL_SKIP_AUTOMIGRATE`), `8898ad0` (catatan seed dan lingkungan). Tinjauan ulang ini memperbaiki dua kekeliruan references lama (`join_room_room state` → pesan `join_room` dan `room_state`; `app/app.go:48-51` → `app/app.go:56-62`) dan menambah celah yang baru terpetakan secara tepat. Repo backend tetap pada `main` sesuai pola commit backend sebelumnya; `bridge/` sengaja tidak disentuh.
 
 ## 1. Kontrak yang ada (dipetakan, tidak diubah)
 
-| Area | Fakta | Referensi |
-|---|---|---|
-| Dokumen | `documents` memiliki `content` dan `view` bertipe JSONB passthrough; field tak dikenal dibuang oleh DTO, tetapi `content`/`view` disimpan apa adanya | `model/document.go:12-66`, `dto/document.go:8-39`, `service/document_service.go:172-250` |
-| Riwayat | `GET /documents/:id/versions` mengembalikan `content` + `view`; restore menyimpan keadaan sebelumnya sebagai versi baru | `service/document_service.go:254-338` |
-| Autosave | Frontend mengirim `{content, view, title?}` dengan debounce 3 detik; draft lokal `diagram-<id>` | `Frontend/lib/stores/document.js:164-172`, `Frontend/app/(app)/editor/[id]/page.js:125-218` |
-| WebSocket | `/ws/:documentId?token=...`; `join_room_room state` mengirim `users` dan `locks` tetapi bukan `user_id` sendiri; `moveNodeOrder` belum ada; pesan saat socket putus dibuang | `router/router.go:94-98`, `ws/protocol.go:4-48`, `ws/handlers.go:407-446`, `Frontend/lib/ws/client.js:52-107` |
-| Auth/RBAC | JWT HS256, identitas dari `sub`; `protected` group; `RequireMembership` pada semua endpoint dokumen; viewer dilarang menulis; delete owner-only; WS memakai JWT + `AuthorizeDocumentAccess` | `middleware/auth.go:18-117`, `router/router.go:53-92`, `service/workspace_service.go:295-306`, `ws/handlers.go:84-121` |
-| Migrasi | File SQL `migrations/*.sql` dan `supabase/migrations/*.sql` ada, tetapi jalur yang benar-benar dijalankan Docker adalah `cmd/migrate` dengan `schemaSQL` inline; API hanya `AutoMigrate(DocumentVersion)` | `cmd/migrate/main.go:101-212`, `docker-compose.yml:28-41`, `app/app.go:48-51` |
+### 1.1 Rute HTTP
 
-## 2. Perubahan yang sudah dibuat (aditif)
+Semua rute didaftarkan di `router/router.go:26-99`. Global middleware (semua rute, termasuk WS): `Recover()`, `RequestID()`, `Logger()`, `CORS(cfg.FrontendURL)` (`:27-30`). Group `/api` di `:32`; `protected := api.Group("", middleware.Auth(cfg.JWTSecret))` di `:53`; `adminOnly := protected.Group("/admin", middleware.RequireRole("admin"))` di `:60`.
 
-- `cmd/e2eseed/main.go` + `cmd/e2eseed/main_test.go`: akun uji tetap `gradiol_e2e`, workspace, membership, project, dan dokumen contoh `Flowmap user (e2e)`. Semua INSERT memakai UUID tetap dan `ON CONFLICT DO NOTHING`; baris lama tidak pernah diubah atau dihapus. Kata sandi uji **tidak disimpan di repo**: dibaca dari `E2E_SEED_PASSWORD`.
-- `.env.example`: hanya menambahkan nama `E2E_SEED_PASSWORD=` tanpa nilai.
-- Tidak ada tabel/kolom/endpoint baru selain perintah seed lokal ini. Tidak ada secret yang di-commit. `.env` tetap diabaikan git.
-
-## 3. Rencana B1–B5 (belum diterapkan)
-
-| Fase | Perubahan aditif | Dampak | Rollback |
+| Method | Path | Handler | Middleware |
 |---|---|---|---|
-| B1 Kontrak data | Terima dan pertahankan `content`/`view` apa adanya; batas ukuran aman; tidak menambah field ke payload lama | Respons lama tetap sama, boleh ada field baru | Kembalikan handler lama dari commit ini |
-| B2 Riwayat lengkap | Frontend memulihkan `content` dan `view` dari respons versi | Tidak ada skema baru | Kembalikan `VersionHistory.js` |
-| B3 Concurrency | ETag/`If-Match` opsional; konflik `409` + dialog muat ulang/timpa | PUT lama tanpa header tetap diterima | Nonaktifkan pemeriksaan ETag |
-| B4 `diagram_type` | Simpan perubahan `@meta`/menu lewat field yang sudah ada | Tidak ada kolom baru | Kembalikan penulisan lama |
-| B5 WebSocket | `join_room_room state` menambah `user_id`; siarkan `moveNodeOrder`; antrean saat putus + resync saat reconnect | Pesan lama tetap diterima | Kembalikan `ws/handlers.go` dan `Frontend/lib/ws/client.js` |
-| Preferensi (bila diperlukan) | Tabel `user_preferences` **atau** kolom `settings JSONB DEFAULT '{}'::jsonb` pada `user_profiles`; endpoint `GET/PUT /api/me/preferences` di dalam `protected`, user hanya dari `middleware.GetUserID`, PUT = merge per kunci | Tidak ada preferensi yang ditulis ke `content`/`view`; localStorage tetap fallback | `down` migration hanya menghapus objek baru; hapus endpoint baru |
+| GET | `/api/health` | `h.Health.Check` | global |
+| GET | `/docs/*` | `swagger.New(...)` | global |
+| POST | `/register`, `/api/register`, `/api/auth/register` | `h.Auth.Register` | global |
+| POST | `/login`, `/api/login`, `/api/auth/login` | `h.Auth.Login` | global |
+| GET | `/api/auth/google`, `/api/auth/google/callback`, `/api/auth/github`, `/api/auth/github/callback` | OAuth handlers | global |
+| GET | `/api/auth/me` | `h.Auth.Me` | global + `Auth` |
+| PUT | `/api/auth/profile` | `h.Auth.UpdateProfile` | global + `Auth` |
+| POST/PUT | `/api/change-password` | `h.Auth.ChangePassword` | global + `Auth` |
+| GET | `/api/documents/recent` | `h.Document.Recent` | global + `Auth` |
+| GET | `/api/projects/:id/documents` | `h.Document.ListByProject` | global + `Auth` |
+| GET | `/api/documents/:id` | `h.Document.GetByID` | global + `Auth` |
+| POST | `/api/documents` | `h.Document.Create` | global + `Auth` |
+| PUT | `/api/documents/:id` | `h.Document.Update` | global + `Auth` |
+| DELETE | `/api/documents/:id` | `h.Document.Delete` | global + `Auth` |
+| GET | `/api/documents/:id/versions` | `h.Document.ListVersions` | global + `Auth` |
+| POST | `/api/documents/:id/versions/:version/restore` | `h.Document.RestoreVersion` | global + `Auth` |
+| GET | `/api/admin/documents` | `h.Admin.ListDocuments` | global + `Auth` + `RequireRole("admin")` |
+| DELETE | `/api/admin/documents/:id` | `h.Admin.DeleteDocument` | global + `Auth` + `RequireRole("admin")` |
+| GET | `/ws/:documentId?token=...` | `ws.HandleWebSocket(h.Hub, h.Validator, h.WSAuthz)` | global + `ws.UpgradeMiddleware()` + validasi JWT/otorisasi di dalam handler |
 
-## 4. Gerbang migrasi pertama (WAJIB)
+`dto.ExportDocumentReq` (`dto/document.go:77-83`) hanya berupa definisi; **tidak ada rute export** yang terdaftar. `cmd/ws/main.go:88-89` memakai rute WS yang sama pada entrypoint terpisah.
+
+### 1.2 Skema dan penyimpanan `content` / `view`
+
+- `documents` (`migrations/005_create_documents.up.sql:7-19`, `supabase/schema.sql:77-89`, inline `cmd/migrate/main.go:178-190`): `id UUID PK`, `project_id UUID NULL`, `workspace_id UUID NOT NULL`, `title TEXT`, `diagram_type TEXT CHECK (flowchart|erd|usecase|sequence|mindmap|blank)`, `content JSONB NOT NULL DEFAULT '{"nodes":[],"edges":[]}'`, `view JSONB NOT NULL DEFAULT '{"positions":{},"styles":{},"routing":{}}'`, `version INT NOT NULL DEFAULT 1 CHECK (version >= 1)`, `created_by UUID NULL`, `created_at`, `updated_at`.
+- `document_versions` (`supabase/schema.sql:100-110`, inline `cmd/migrate/main.go:201-211`, `db/migrations/0001_init.sql:123-133`): `id UUID PK`, `document_id UUID NOT NULL FK CASCADE`, `version INT NOT NULL`, `content JSONB NOT NULL`, `view JSONB NOT NULL`, `created_by UUID NULL`, `created_at`. **Tidak ada `UNIQUE (document_id, version)`** di skema mana pun.
+- `model.JSONB` = `json.RawMessage` dengan `Value()`/`Scan()`/`MarshalJSON`/`UnmarshalJSON` passthrough (`model/document.go:12-50`). `Document.Content`/`View` dan `DocumentVersion.Content`/`View` memakai `gorm:"type:jsonb;not null"`.
+- Jalur migrasi yang benar-benar dijalankan Docker adalah `cmd/migrate/main.go` dengan `schemaSQL` inline (`docker-compose.yml:28-41`), **bukan** file `migrations/*.sql`. API hanya `AutoMigrate(&model.DocumentVersion{})` di `app/app.go:56-62`, bisa dilewati dengan `GRADIOL_SKIP_AUTOMIGRATE=1` (`app/app.go:34-39`).
+- `migrations/005_create_documents.up.sql:5` memuat `DROP TABLE IF EXISTS documents CASCADE;` — **jangan pernah dijalankan ulang** terhadap database yang berisi data.
+
+### 1.3 DTO dan perilaku PUT
+
+- `dto.UpdateDocumentReq` (`dto/document.go:19-24`): hanya `title *string`, `project_id *string`, `content *json.RawMessage`, `view *json.RawMessage`.
+- `handler/document.go:146-149` memakai `c.BodyParser(&req)` ke struct bertyped, bukan `map`. Tidak ada `DisallowUnknownFields`/custom decoder: **kunci top-level yang tidak dikenal (`meta`, `diagram_type`, `version`, `workspace_id`, dll.) dibuang**, sedangkan sifat di dalam `content`/`view` dipertahankan byte-for-byte lewat `json.RawMessage`.
+- Omitted/`null` → `nil` → tidak diubah; `project_id: ""` secara khusus menyetel `ProjectID = nil` (`service/document_service.go:191-201`).
+- `Update` **tidak memanggil** `pkg.Validate(req)` (berbeda dengan `Create` di `:107`), jadi tag `validate:"omitempty,max=200"` pada `title` tidak ditegakkan saat PUT.
+- Tidak ada DTO `meta`; juga tidak ada `diagram_type` di `UpdateDocumentReq`. Frontend hanya mengirim `diagram_type` saat create.
+
+### 1.4 Riwayat dan restore
+
+- `service/document_service.go:172-250`: `req.Content != nil` atau `req.View != nil` menimpa `doc.Content`/`doc.View` **sebelum** snapshot dibuat. Baris `DocumentVersion` yang dibuat memakai nilai **setelah** penimpaan, jadi bukan keadaan sebelum simpan. Snapshot hanya dibuat bila belum ada versi atau `time.Since(latestVer.CreatedAt) > 2 menit` (`:219-223`); dalam jendela 2 menit `doc.Version` juga tidak naik.
+- `GET /api/documents/:id/versions` → `{"data":[...]}`; tiap item `DocumentVersionResp` memuat `id`, `version`, **`content` dan `view`**, `created_by`, `created_at` (`service/document_service.go:281-288`, `dto/document.go:86-98`). Viewer diizinkan membaca.
+- `POST /api/documents/:id/versions/:version/restore` → `DocumentResp` (tanpa envelope `data`) dengan `content` dan `view` yang dipulihkan serta `version` yang naik (`service/document_service.go:295-338`). Snapshot sebelum restore memang keadaan saat ini.
+
+### 1.5 WebSocket, auth, dan RBAC
+
+- `ws/handlers.go:84-242`: token dari query `?token=`, divalidasi `JWTValidator.ValidateToken` (`:23-58`), lalu `Authorizer.AuthorizeDocumentAccess` menghasilkan `WsRole` `owner`/`editor`/`viewer` (`:104-121`). Viewer diblokir untuk semua `isMutation` (`:254-259`).
+- Server mengirim `room_state` segera setelah connect (`:180-181`, implementasi `:407-446`) berisi `users` (tanpa klien sendiri) dan `locks`. **Tidak ada `user_id` milik sendiri** di pesan itu. `user_joined` dikirim hanya ke klien lain dengan `user.id` = connection id.
+- Pesan masuk `join_room` didefinisikan di `ws/protocol.go:6` dan dikirim frontend (`lib/ws/client.js:51`), tetapi `handleMessage` (`ws/handlers.go:244-405`) **tidak punya `case TypeJoinRoom`**, sehingga jatuh ke `default` dan dibalas `error: Unknown message type: join_room`.
+- Tidak ada tipe wire untuk urutan lapisan (`moveNodeOrder`). `documentStore.moveNodeOrder`/`stepNodeOrder` (`lib/stores/document.js:271-309`) hanya mengirim `replace_document` dengan `state` berisi `nodes`/`edges` tanpa `view`.
+- `handleMessage` broadcast `update_node`/`add_node`/`delete_node`/*edge*/`replace_document`/`cursor_move` dengan `excludeID = client.ID` (`:311-400`); `lock_node`/`unlock_node` ke semua klien. Cursor dibatasi 1 pesan / 33 ms. Redis hanya dipakai untuk lock/presence, bukan pub/sub; multi-instance belum didukung (`cmd/ws/main.go:10-12`).
+- Reconnect frontend (`lib/ws/client.js:64-79,89-101,187-193`) menjadwalkan reconnect 3 detik lalu `resyncDocument()` = `documentStore.load(docId)` (`GET /api/documents/:id`); server tidak mereplay isi dokumen saat join.
+- Auth HTTP: `middleware.Auth` HS256, `sub` wajib UUID, `ctx.Locals("userId")` (`middleware/auth.go:18-98`); `RequireRole("admin")` hanya untuk `/api/admin/*`. Role workspace `owner`/`editor`/`viewer` dicek per metode service: baca untuk semua anggota, tulis dilarang viewer, delete hanya owner (`service/document_service.go:30-40,91-103,116-122,178-184,254-262,301-307,341-355`). Tidak ada middleware RBAC per dokumen.
+
+### 1.6 Pengiriman data dari frontend
+
+- `lib/api/client.js:20-57` mengembalikan `response.json()` **tanpa envelope**: `request()` langsung mengembalikan body JSON. `lib/api/documents.js:20` memanggil `PUT {API_BASE_URL}/documents/:id`.
+- `lib/stores/document.js:164-172` mengirim `{content, view, ...(title ? {title} : {})}`; autosave debounce 3000 ms di `app/(app)/editor/[id]/page.js:125-153,214`. Dokumen `demo`/`local-` tidak pernah di-PUT.
+- `components/editor/VersionHistory.js:27` membaca `res.data?.data || []` dan `:49` membaca `res.data?.data`; karena API client sudah unwrapped, **kedua jalur itu tidak pernah terisi**. Restore juga hanya memakai `restoredDoc.content.nodes/edges` (`:53`) dan mengabaikan `view`.
+
+## 2. Perubahan yang sudah dibuat (aditif, dari B0 sebelumnya)
+
+- `cmd/e2eseed/main.go` + `cmd/e2eseed/main_test.go`: akun uji tetap `gradiol_e2e`, workspace, membership, project, dan dokumen contoh `Flowmap user (e2e)`. Semua INSERT memakai UUID tetap (`...e201`–`...e204`) dan `ON CONFLICT DO NOTHING`; kata sandi hanya dari `E2E_SEED_PASSWORD`.
+- `.env.example`: hanya menambahkan nama `E2E_SEED_PASSWORD=` tanpa nilai.
+- `GRADIOL_SKIP_AUTOMIGRATE=1` di `app/app.go` hanya melewati `AutoMigrate(DocumentVersion)`; default tetap seperti lama. Bukan perubahan skema/endpoint.
+- Tidak ada tabel/kolom/endpoint baru. Tidak ada secret yang di-commit; `.env` tetap diabaikan git.
+
+## 3. Celah yang dibuka dari daftar BLOCKED F0
+
+| Celah | Bukti dari audit | Fase |
+|---|---|---|
+| PUT membuang field top-level baru | `dto.UpdateDocumentReq` tidak punya `meta`/`diagram_type`; `BodyParser` ke struct | B1/B4 |
+| Riwayat belum dipulihkan lengkap di frontend | backend sudah mengirim `content`+`view`; `VersionHistory.js:27,49,53` salah baca envelope dan mengabaikan `view` | B2 |
+| Tidak ada revisi/ETag; autosave bisa menimpa edit rekan | tidak ada kolom ETag/`If-Match`; `service.Update` menimpa langsung | B3 |
+| WS tidak mengenal `join_room`, tidak mengembalikan id sendiri, tidak menyalurkan urutan lapisan, antrean putus tidak ada | `ws/handlers.go:244-405`, `ws/protocol.go:6`, `lib/ws/client.js:51` | B5 |
+| `diagram_type` tidak bisa diubah lewat PUT | tidak ada di DTO; `@meta`/menu belum menulis ke server | B4 |
+
+## 4. Rencana B1–B5 (belum diterapkan)
+
+Semua perubahan wajib **aditif dan kompatibel mundur**: rute lama tetap ada dengan bentuk respons yang sama (boleh menambah field), kolom baru nullable/default aman, tidak ada `DROP`/rename destruktif, auth/RBAC tidak dilemahkan, variabel baru hanya di `.env.example`, satu file migrasi per perubahan dengan langkah `down` bila framework mendukung.
+
+### B1 — Kontrak data
+- **Backend:** pada `PUT /documents/:id`, terima `content`/`view` apa adanya (sudah demikian untuk nested JSON) dan batasi ukuran payload dengan aman; jangan menambah field wajib ke payload lama. Bila perlu menolak, kembalikan `400` dengan pesan jelas, bukan membuang properti diam-diam.
+- **Frontend:** pastikan autosave mengirim `content`/`view` lengkap dan tidak menulis default baru ke dokumen lama.
+- **Test baru (file baru):** Go test untuk `JSONB` passthrough dan PUT yang mempertahankan nested properti tak dikenal; e2e simpan→refresh pada dokumen uji.
+- **Rollback:** kembalikan handler/DTO dari commit ini; tidak ada skema baru.
+
+### B2 — Restore versi lengkap
+- **Backend:** sudah mengirim `content`+`view` di list dan restore; cukup jaga kontrak dan tambah test yang menegaskan keduanya tidak null/default.
+- **Frontend:** perbaiki `VersionHistory.js` untuk membaca envelope API yang sudah unwrapped (`res.data` bukan `res.data.data`), tampilkan jumlah node/edge, dan pulihkan `content` **dan** `view` lewat `documentStore.replaceDocument` yang menerima `view` secara opsional. Broadcast `replace_document` menyertakan `view` bila tersedia.
+- **Test baru (file baru):** unit test untuk mapped response restore + e2e browser nyata: ubah posisi/style → simpan → buka riwayat → restore → refresh → posisi/style kembali.
+- **Rollback:** kembalikan `VersionHistory.js` dan `replaceDocument`; tidak ada skema baru.
+
+### B3 — Concurrency
+- **Backend:** tambahkan nomor revisi/ETag yang **opsional**: respons `GET`/`PUT` boleh menyertakan header `ETag` atau field `version` yang sudah ada; `PUT` dengan `If-Match` membandingkan, konflik → `409` dengan payload konflik. Tanpa `If-Match`, perilaku lama tetap diterima (kompatibel mundur).
+- **Frontend:** simpan revisi terakhir; `409` memunculkan dialog jujur **muat ulang / timpa** tanpa kehilangan edit lokal; autosave tidak menimpa edit rekan diam-diam; edit remote tidak memicu autosave balik tanpa sebab.
+- **Test baru (file baru):** Go test `If-Match` cocok/konflik/tanpa header; e2e dua tab dengan konflik dan pilihan timpa.
+- **Migrasi:** bila diputuskan menambah kolom, gunakan `revisi INT NULL DEFAULT 1` atau memakai kolom `version` yang sudah ada; **pilih memakai kolom `version` yang sudah ada agar tidak perlu migrasi**. Keputusan ini dikunci di sini: B3 tidak menambah kolom baru.
+- **Rollback:** nonaktifkan pemeriksaan `If-Match`; tidak ada `down` migrasi karena tidak ada skema baru.
+
+### B4 — `diagram_type`
+- **Backend:** tambahkan `diagram_type *string` ke `UpdateDocumentReq` dengan validasi longgar terhadap enum yang sudah ada; field opsional, tidak mengubah respons lama. Perubahan dari `@meta` DSL/menu dikirim ke PUT.
+- **Frontend:** `@meta`/menu menulis `diagram_type` ke server saat dokumen API; dokumen demo/local tetap lokal saja.
+- **Test baru (file baru):** Go test PUT `diagram_type` valid/invalid; unit test serializer `@meta` → payload; e2e simpan→refresh menunjukkan tipe berubah.
+- **Rollback:** kembalikan DTO dan penulisan frontend; tidak ada skema baru.
+
+### B5 — WebSocket
+- **Backend:** tangani `join_room` sebagai no-op yang sah (bukan error) dan sertakan `user_id` (JWT `sub`, bukan connection id) di `room_state`; tambah tipe `move_node_order` ke protokol dan relay ke klien lain; pertahankan seluruh tipe lama.
+- **Frontend:** simpan antrean pesan saat socket putus, kirim ulang saat connect, lalu lakukan resync; replikasi urutan lapisan lewat pesan baru; jangan mengganti mekanisme auth WS.
+- **Test baru (file baru):** Go test protokol `join_room`/`move_node_order`; e2e dua tab: lock milik sendiri dikenali, pindah urutan lapisan tersinkron, putus→connect mengirim ulang dan resync.
+- **Rollback:** kambalikan `ws/handlers.go`, `ws/protocol.go`, dan `lib/ws/client.js`; tidak ada skema baru.
+
+### B6 / B7 — opsional, terakhir
+- B6 multi-halaman: struktur aditif, diagram lama tetap satu halaman. **Belum direncanakan detail sampai B1–B5 selesai dan gerbang hijau.**
+- B7 Bagikan: hanya bila alur izin yang ada mendukung dan tetap lewat RBAC yang sama. **Belum direncanakan detail.**
+- Komentar tersimpan, unggah gambar ke server, dan template per-user **tidak dikerjakan** kecuali P0–P12 selesai dan diminta.
+
+## 5. Gerbang B
+
+- Test backend baru lulus (`go test ./...` memakai `testing` standar + `net/http/httptest`; tidak menambah framework assertion tanpa alasan).
+- `docker compose up` bersih dari nol termasuk migrasi — **belum teruji** sampai gerbang backup di bawah terpenuhi.
+- E2E kolaborasi dua tab lulus; diagram lama `Flowmap user` membuka identik; semua endpoint lama tetap kompatibel.
+- `npm run lint`, `npm run build`, seluruh test frontend/backend lulus.
+
+## 6. Gerbang migrasi pertama (WAJIB)
 
 Sebelum perintah `migrate`/`setup` apa pun yang mengubah skema, tampilkan dan minta konfirmasi:
 
@@ -40,14 +144,12 @@ Sebelum perintah `migrate`/`setup` apa pun yang mengubah skema, tampilkan dan mi
 docker exec <container-db> pg_dump -U <user> <db> > D:\backup-gradiol-<tanggal>.sql
 ```
 
-Berhenti sampai user menulis **backup selesai**. Jangan menjalankan `migrate reset`, `migrate drop`, `cmd/seed`, atau `*.down.sql` pada database yang dipakai.
+Untuk lingkungan lokal: service `db` (nama container Compose derived, mis. `<project>-db-1`), user `gradiol`, database `gradiol`. Berhenti sampai user menulis **backup selesai**. Jangan menjalankan `migrate reset`, `migrate drop`, `cmd/seed`, atau `*.down.sql` pada database yang dipakai. Rencana B1–B5 di atas sengaja dirancang agar **tidak memerlukan migrasi**; bila renormalisasi muncul, gerbang ini dipicu sebelum file migrasi dibuat diterapkan.
 
-## 5. Verifikasi B0
+## 7. Verifikasi B0 (tinjauan ulang)
 
-- `go test ./...` lulus (termasuk 3 test baru di `cmd/e2eseed`).
-- `go build ./cmd/e2eseed` lulus.
-- Docker kini tersedia (CLI ada di `C:\Users\Isep\AppData\Local\Programs\DockerDesktop\resources\bin\docker.exe`); `docker ps -a` menunjukkan container `db`, `redis`, `backend` berjalan dan container `migrate` selesai dengan kode 0. Container `backend` yang ada memakai `SUPABASE_DATABASE_URL` dari `.env`, jadi tidak dipakai untuk uji tulis.
-- DB development lokal sudah berisi keenam tabel di atas. Seed akun uji **sudah dijalankan** oleh sesi ini dengan `SUPABASE_DATABASE_URL` yang di-overrides ke `postgresql://gradiol:gradiol_dev_password@127.0.0.1:5432/gradiol?sslmode=disable` (development), bukan ke URL di `.env`. Verifikasi SQL: 1 user (`...e201`), 1 dokumen (`...e204`), 1 membership. Perintah idempoten dan tidak mengubah baris lama.
-- Commit perubahan flag: `286a10e` (`feat(backend): let e2e processes skip already-applied automigrate`). `app/app_test.go` membuktikan flag `GRADIOL_SKIP_AUTOMIGRATE` hanya aktif untuk nilai `1`; default tetap menjalankan AutoMigrate. `go test ./...` lulus setelah perubahan.
-- Backend development di `8081` dijalankan dengan flag tersebut, DB lokal, Redis lokal, dan JWT development; tidak ada migrasi/skema baru, sehingga gerbang `"backup selesai"` belum dipicu. Container backend `8080` yang memakai Supabase produksi tidak disentuh. Frontend e2e nyata membuktikan 12/0 pemeriksaan termasuk simpan→refresh dan dua tab.
-- Tidak ada endpoint, auth, RBAC, atau data lama yang diubah.
+- `go test ./...` lulus (3 test lama: `app/app_test.go`, `middleware/auth_fix_test.go`, `cmd/e2eseed/main_test.go`); tidak ada test backend baru pada tinjauan ini.
+- Docker CLI tersedia di `C:\Users\Isep\AppData\Local\Programs\DockerDesktop\resources\bin\docker.exe`. Container `db`, `redis`, `backend` berjalan; `migrate` selesai kode 0. Container `backend` `8080` mewarisi `SUPABASE_DATABASE_URL` produksi dari `.env` dan **tidak dipakai** untuk seed/uji tulis.
+- Database development lokal: `gradiol`/`gradiol`, volume `postgres_data`, enam tabel sudah ada. Seed uji sudah dijalankan dengan `SUPABASE_DATABASE_URL` yang di-overrides ke `postgresql://gradiol:gradiol_dev_password@127.0.0.1:5432/gradiol?sslmode=disable`, bukan URL di `.env`.
+- Backend development `8081` berjalan dengan `GRADIOL_SKIP_AUTOMIGRATE=1`, DB lokal, Redis lokal, JWT development. `e2e/backend-real.mjs` → **12/0** mencakup simpan→refresh dan kolaborasi dua tab.
+- Tidak ada endpoint, auth, RBAC, data lama, atau skema yang diubah pada tinjauan B0 ini. Belum ada migrasi, sehingga gerbang `"backup selesai"` belum dipicu.
