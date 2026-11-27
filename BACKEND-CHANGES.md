@@ -1,6 +1,6 @@
 # BACKEND-CHANGES — audit dan rencana perubahan (B0)
 
-Status: **B0 selesai (ditinjau ulang setelah P7); B1, B2, dan B3 selesai**. B1 menambah validasi payload aditif pada `PUT /api/documents/:id`; B2 memperbaiki pembacaan respons dan pemulihan `view` di frontend; B3 memakai kolom `version` yang sudah ada sebagai ETag untuk `If-Match` dan frontend sudah mengirimnya. **Tidak ada skema, auth, atau RBAC yang diubah**, dan **tidak ada migrasi yang dijalankan**. B4–B5 di bawah belum diterapkan. Gerbang backup di Bagian 6 tetap wajib sebelum perintah yang mengubah skema dijalankan.
+Status: **B0 selesai (ditinjau ulang setelah P7); B1, B2, B3, dan B4 selesai**. B1 menambah validasi payload aditif pada `PUT /api/documents/:id`; B2 memperbaiki pembacaan respons dan pemulihan `view` di frontend; B3 memakai kolom `version` yang sudah ada sebagai ETag untuk `If-Match` dan frontend sudah mengirimnya; B4 mengizinkan `diagram_type` opsional pada PUT memakai enum yang sudah ada. **Tidak ada skema, auth, atau RBAC yang diubah**, dan **tidak ada migrasi yang dijalankan**. B5 di bawah belum diterapkan. Gerbang backup di Bagian 6 tetap wajib sebelum perintah yang mengubah skema dijalankan.
 
 Riwayat B0 sebelumnya: `b36c23e` (audit awal + seed uji), `286a10e` (`GRADIOL_SKIP_AUTOMIGRATE`), `8898ad0` (catatan seed dan lingkungan). Tinjauan ulang ini memperbaiki dua kekeliruan references lama (`join_room_room state` → pesan `join_room` dan `room_state`; `app/app.go:48-51` → `app/app.go:56-62`) dan menambah celah yang baru terpetakan secara tepat. Repo backend tetap pada `main` sesuai pola commit backend sebelumnya; `bridge/` sengaja tidak disentuh.
 
@@ -89,7 +89,7 @@ Semua rute didaftarkan di `router/router.go:26-99`. Global middleware (semua rut
 | WS tidak mengenal `join_room`, tidak mengembalikan id sendiri, tidak menyalurkan urutan lapisan, antrean putus tidak ada | `ws/handlers.go:244-405`, `ws/protocol.go:6`, `lib/ws/client.js:51` | B5 |
 | `diagram_type` tidak bisa diubah lewat PUT | tidak ada di DTO; `@meta`/menu belum menulis ke server | B4 |
 
-## 4. Rencana B1–B5 (B1–B3 diterapkan, B4–B5 belum)
+## 4. Rencana B1–B5 (B1–B4 diterapkan, B5 belum)
 
 Semua perubahan wajib **aditif dan kompatibel mundur**: rute lama tetap ada dengan bentuk respons yang sama (boleh menambah field), kolom baru nullable/default aman, tidak ada `DROP`/rename destruktif, auth/RBAC tidak dilemahkan, variabel baru hanya di `.env.example`, satu file migrasi per perubahan dengan langkah `down` bila framework mendukung.
 
@@ -113,11 +113,13 @@ Semua perubahan wajib **aditif dan kompatibel mundur**: rute lama tetap ada deng
 - **Migrasi:** memakai kolom `version` yang sudah ada agar tidak perlu migrasi. Keputusan ini dikunci di sini: B3 tidak menambah kolom baru.
 - **Rollback:** hapus `service/document_concurrency.go`, kembalikan `Update`, `UpdateIfVersion`, DTO, dan handler; tidak ada `down` migrasi karena tidak ada skema baru.
 
-### B4 — `diagram_type`
-- **Backend:** tambahkan `diagram_type *string` ke `UpdateDocumentReq` dengan validasi longgar terhadap enum yang sudah ada; field opsional, tidak mengubah respons lama. Perubahan dari `@meta` DSL/menu dikirim ke PUT.
-- **Frontend:** `@meta`/menu menulis `diagram_type` ke server saat dokumen API; dokumen demo/local tetap lokal saja.
-- **Test baru (file baru):** Go test PUT `diagram_type` valid/invalid; unit test serializer `@meta` → payload; e2e simpan→refresh menunjukkan tipe berubah.
-- **Rollback:** kembalikan DTO dan penulisan frontend; tidak ada skema baru.
+### B4 — `diagram_type` (diterapkan)
+- **Backend ya:** `UpdateDocumentReq` menerima `diagram_type *string` opsional. Nilai `nil` (field dihilangkan atau `null`) mempertahankan tipe tersimpan; nilai apa pun yang bukan `flowchart|erd|usecase|sequence|mindmap|blank` ditolak `400 BAD_REQUEST` oleh helper `validateDiagramTypeUpdate` sebelum penulisan, memakai enum yang sama dengan `CreateDocumentReq` dan `CHECK` database. `DocumentService.Update` menandai perubahan tipe sebagai perubahan nyata sehingga `version`/ETag naik, tetapi tidak membuat snapshot riwayat karena `document_versions` tidak punya kolom tipe. `repository.UpdateIfVersion` ikut menulis `diagram_type` dalam statement kondisional `WHERE id = ? AND version = ?`, sehingga perubahan tipe tetap dilindungi `If-Match`. Respons lama tidak berubah: `DocumentResp`, `DocumentListItem`, dan `RecentDocumentItem` sudah mengekspos `diagram_type`.
+- **Frontend ya:** menu **Ekstra → Jenis diagram: …** dan header DSL `@<tipe> "<judul>"` kini menulis metadata top-level ke PUT. `buildDocumentSavePayload` hanya menyertakan `diagram_type` bila nilainya valid, jadi klien lama dan dokumen demo/local memakai payload lama. Perubahan DSL tanpa header tidak menyetel ulang metadata; dokumen lokal menyimpan tipe di `diagram-<id>-type`. Bukti dan hash commit ada di `PROGRESS.md` frontend.
+- **Test baru (file baru):** `dto/document_diagram_type_test.go` dan `service/document_diagram_type.go`/`document_diagram_type_test.go` (Go), `test/test-p8-b4-diagram-type.mjs`, `e2e/b4-diagram-type.mjs` (browser nyata). E2E membuktikan menu → Simpan → GET, `@meta` DSL → Simpan → refresh → GET, penolakan enum invalid tanpa perubahan versi, dan pemulihan dokumen contoh di `finally`.
+- **Dokumentasi:** `docs/docs.go`, `docs/swagger.json`, `docs/swagger.yaml` memperoleh properti opsional `diagram_type` dengan enum yang sama pada `dto.UpdateDocumentReq`; tidak ada endpoint baru.
+- **Migrasi:** tidak ada. Tidak ada kolom/skema baru; gerbang `pg_dump` di Bagian 6 tidak terpicu.
+- **Rollback:** kembalikan DTO, service, repository, docs, dan penulisan frontend; tidak ada `down` migrasi karena tidak ada skema baru.
 
 ### B5 — WebSocket
 - **Backend:** tangani `join_room` sebagai no-op yang sah (bukan error) dan sertakan `user_id` (JWT `sub`, bukan connection id) di `room_state`; tambah tipe `move_node_order` ke protokol dan relay ke klien lain; pertahankan seluruh tipe lama.

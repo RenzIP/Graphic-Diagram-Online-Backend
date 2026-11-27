@@ -87,12 +87,13 @@ func (r *DocumentRepo) UpdateIfVersion(ctx context.Context, doc *model.Document,
 		Model(&model.Document{}).
 		Where("id = ? AND version = ?", doc.ID, expectedVersion).
 		Updates(map[string]any{
-			"title":      doc.Title,
-			"project_id": doc.ProjectID,
-			"content":    doc.Content,
-			"view":       doc.View,
-			"version":    doc.Version,
-			"updated_at": doc.UpdatedAt,
+			"title":        doc.Title,
+			"project_id":   doc.ProjectID,
+			"diagram_type": doc.DiagramType,
+			"content":      doc.Content,
+			"view":         doc.View,
+			"version":      doc.Version,
+			"updated_at":   doc.UpdatedAt,
 		})
 	if result.Error != nil {
 		return false, pkg.ErrInternal.WithMessage("failed to update document").WithDetails(result.Error.Error())

@@ -2308,6 +2308,18 @@ const docTemplate = `{
                 "content": {
                     "type": "object"
                 },
+                "diagram_type": {
+                    "description": "optional; omitted or null keeps the stored value",
+                    "enum": [
+                        "flowchart",
+                        "erd",
+                        "usecase",
+                        "sequence",
+                        "mindmap",
+                        "blank"
+                    ],
+                    "type": "string"
+                },
                 "project_id": {
                     "description": "nullable — can move or set to null",
                     "type": "string"

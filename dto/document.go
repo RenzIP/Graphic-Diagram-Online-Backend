@@ -17,10 +17,11 @@ type CreateDocumentReq struct {
 
 // UpdateDocumentReq is the body for PUT /api/documents/:id.
 type UpdateDocumentReq struct {
-	Title     *string          `json:"title"      validate:"omitempty,max=200"`
-	ProjectID *string          `json:"project_id"` // nullable — can move or set to null
-	Content   *json.RawMessage `json:"content" swaggertype:"object"`
-	View      *json.RawMessage `json:"view" swaggertype:"object"`
+	Title       *string          `json:"title"        validate:"omitempty,max=200"`
+	ProjectID   *string          `json:"project_id"` // nullable — can move or set to null
+	DiagramType *string          `json:"diagram_type" validate:"omitempty,oneof=flowchart erd usecase sequence mindmap blank"`
+	Content     *json.RawMessage `json:"content" swaggertype:"object"`
+	View        *json.RawMessage `json:"view" swaggertype:"object"`
 	// IfMatch comes from the HTTP If-Match header, never from the JSON body.
 	// Old clients omit it and keep the previous last-write-wins behavior.
 	IfMatch string `json:"-"`

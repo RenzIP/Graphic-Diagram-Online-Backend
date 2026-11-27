@@ -179,6 +179,12 @@ func (s *DocumentService) Update(ctx context.Context, userID, docID uuid.UUID, r
 	if appErr := validateDocumentSection("view", req.View); appErr != nil {
 		return nil, appErr
 	}
+	// B4: diagram_type is optional on PUT. A supplied value must fit the enum
+	// already enforced on create and by the database CHECK constraint; nil
+	// keeps the stored type, so old clients are unaffected.
+	if appErr := validateDiagramTypeUpdate(req.DiagramType); appErr != nil {
+		return nil, appErr
+	}
 
 	doc, appErr := s.docRepo.FindByID(ctx, docID)
 	if appErr != nil {
@@ -225,6 +231,12 @@ func (s *DocumentService) Update(ctx context.Context, userID, docID uuid.UUID, r
 			doc.ProjectID = next
 			changed = true
 		}
+	}
+	// Like title/project, a diagram_type change advances the revision but does
+	// not create a history snapshot: document_versions has no type column.
+	if req.DiagramType != nil && *req.DiagramType != doc.DiagramType {
+		doc.DiagramType = *req.DiagramType
+		changed = true
 	}
 	if req.Content != nil && string(*req.Content) != string(doc.Content) {
 		doc.Content = model.JSONB(*req.Content)
