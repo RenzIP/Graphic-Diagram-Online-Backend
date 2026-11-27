@@ -174,5 +174,6 @@ Untuk lingkungan lokal: service `db` (nama container Compose derived, mis. `<pro
 - `go test ./...` lulus dengan `service/document_concurrency_test.go` sebagai file baru; `go build ./...` lulus.
 - Backend development `8081` dijalankan ulang dari `D:\gradiol-temp\gradiol-api-b3.exe` dengan DB lokal, Redis lokal, JWT development, dan `GRADIOL_SKIP_AUTOMIGRATE=1`. `GET /api/documents/<id>` mengembalikan `ETag: "23"` dan `version: 23`.
 - Smoke nyata terhadap API development: `PUT` dengan `If-Match: "23"` → `200` dan versi `24`; `PUT` basi dengan `If-Match: "23"` → `409 {"code":"CONFLICT","details":{"current_version":24,"expected_version":23},...}`; `PUT` tanpa `If-Match` → `200` dan versi `25`. Isi dokumen uji tidak berubah karena ketiga body memakai `content`/`view` asli.
-- E2E browser dua tab untuk dialog konflik dan pilihan timpa **belum teruji** pada commit backend ini; gerbang itu diwajibkan sebelum B3 dinyatakan selesai di `PROGRESS.md`.
+- Perbaikan lanjutan B3: `middleware/cors.go` kini mengizinkan header `If-Match` pada preflight. Sebelumnya browser menolak PUT dengan `CORS: Request header field if-match is not allowed`, sehingga konflik tidak pernah sampai ke handler; ini bukan perubahan auth/RBAC/skema.
+- E2E browser dua tab untuk dialog konflik dan pilihan timpa dijalankan setelah perbaikan CORS; buktinya dicatat di `PROGRESS.md` frontend pada commit B3.
 - Tidak ada skema atau migrasi; gerbang `backup selesai` belum dipicu.
