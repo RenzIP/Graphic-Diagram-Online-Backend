@@ -259,6 +259,12 @@ func handleMessage(client *Client, room *Room, hub *Hub, msg Message) {
 	}
 
 	switch msg.Type {
+	case TypeJoinRoom:
+		// B5: the room is derived from the URL and room_state is sent on
+		// connect, so join_room is a valid no-op. Never answer it with an
+		// "Unknown message type" error.
+		return
+
 	case TypeLockNode:
 		if msg.NodeID == "" {
 			sendError(client, "node_id is required for lock_node")
@@ -379,9 +385,19 @@ func handleMessage(client *Client, room *Room, hub *Hub, msg Message) {
 			State: msg.State,
 		})
 
+	case TypeMoveNodeOrder:
+		// B5: relay the full node id order verbatim. The backend keeps
+		// content.nodes opaque, so ordering stays a frontend concern.
+		broadcastJSON(room, client.ID, Message{
+			Type:    TypeMoveNodeOrder,
+			NodeIDs: msg.NodeIDs,
+			By:      client.ID,
+			UserID:  client.UserID,
+		})
+
 	case TypeCursorMove:
 		// Cursor moves are validated by validateMessage()
-		
+
 		// Rate limit cursor updates to prevent spam (max 30 updates per second per client)
 		now := time.Now()
 		if lastUpdate, ok := hub.cursorRate.Load(client.ID); ok {
@@ -391,7 +407,7 @@ func handleMessage(client *Client, room *Room, hub *Hub, msg Message) {
 			}
 		}
 		hub.cursorRate.Store(client.ID, now)
-		
+
 		broadcastJSON(room, client.ID, Message{
 			Type:   TypeCursorUpdate,
 			UserID: client.ID,
@@ -436,9 +452,16 @@ func sendRoomState(client *Client, room *Room, hub *Hub) {
 	}
 
 	msg := Message{
-		Type:  TypeRoomState,
-		Users: users,
-		Locks: locks,
+		Type:     TypeRoomState,
+		Users:    users,
+		Locks:    locks,
+		UserID:   client.UserID, // B5: real JWT sub, not the connection id
+		ClientID: client.ID,     // B5: lets the sender recognize its own locks
+		User: map[string]interface{}{
+			"id":      client.ID,
+			"user_id": client.UserID,
+			"name":    client.Name,
+		},
 	}
 
 	data, _ := json.Marshal(msg)
@@ -469,10 +492,10 @@ func validateMessage(msg *Message) error {
 	if msg.Type == "" {
 		return fmt.Errorf("message type is required")
 	}
-	
+
 	// Validate message size (prevent DoS via oversized messages)
 	// This is already limited by WebSocket frame size, but we add an extra check
-	
+
 	// Type-specific validation
 	switch msg.Type {
 	case TypeCursorMove:
@@ -481,8 +504,11 @@ func validateMessage(msg *Message) error {
 		if msg.X < -100000 || msg.X > 100000 || msg.Y < -100000 || msg.Y > 100000 {
 			return fmt.Errorf("cursor coordinates out of bounds")
 		}
+	case TypeMoveNodeOrder:
+		if len(msg.NodeIDs) == 0 {
+			return fmt.Errorf("node_ids is required for move_node_order")
+		}
 	}
-	
+
 	return nil
 }
-

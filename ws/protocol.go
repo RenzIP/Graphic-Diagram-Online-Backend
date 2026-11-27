@@ -3,9 +3,9 @@ package ws
 // Message types matching frontend WSMessageType from lib/ws/client.ts
 const (
 	// Client → Server
-	TypeJoinRoom   = "join_room"
-	TypeLockNode   = "lock_node"
-	TypeUnlockNode = "unlock_node"
+	TypeJoinRoom        = "join_room"
+	TypeLockNode        = "lock_node"
+	TypeUnlockNode      = "unlock_node"
 	TypeUpdateNode      = "update_node"
 	TypeAddNode         = "add_node"
 	TypeDeleteNode      = "delete_node"
@@ -14,6 +14,8 @@ const (
 	TypeDeleteEdge      = "delete_edge"
 	TypeReplaceDocument = "replace_document"
 	TypeCursorMove      = "cursor_move"
+	// B5: full node order broadcast, additive to legacy operations.
+	TypeMoveNodeOrder = "move_node_order"
 
 	// Server → Client
 	TypeRoomState    = "room_state"
@@ -40,7 +42,7 @@ func isMutation(msgType string) bool {
 	case TypeLockNode, TypeUnlockNode, TypeUpdateNode,
 		TypeAddNode, TypeDeleteNode,
 		TypeAddEdge, TypeUpdateEdge, TypeDeleteEdge,
-		TypeReplaceDocument:
+		TypeReplaceDocument, TypeMoveNodeOrder:
 		return true
 	default:
 		return false
@@ -70,12 +72,17 @@ type Message struct {
 	// whole-document replace (import / version restore)
 	State map[string]interface{} `json:"state,omitempty"`
 
+	// B5: full node order (content.nodes array positions). Additive; legacy
+	// update/delete messages keep their existing payloads.
+	NodeIDs []string `json:"node_ids,omitempty"`
+
 	// server → client context
-	UserID string                 `json:"user_id,omitempty"`
-	By     string                 `json:"by,omitempty"`
-	User   map[string]interface{} `json:"user,omitempty"`
-	Users  []interface{}          `json:"users,omitempty"`
-	Locks  map[string]string      `json:"locks,omitempty"`
+	UserID   string                 `json:"user_id,omitempty"`
+	ClientID string                 `json:"client_id,omitempty"`
+	By       string                 `json:"by,omitempty"`
+	User     map[string]interface{} `json:"user,omitempty"`
+	Users    []interface{}          `json:"users,omitempty"`
+	Locks    map[string]string      `json:"locks,omitempty"`
 
 	// error
 	MessageText string `json:"message,omitempty"`
