@@ -1,6 +1,6 @@
 # BACKEND-CHANGES — audit dan rencana perubahan (B0)
 
-Status: **B0 selesai (ditinjau ulang setelah P7); B1, B2, dan backend B3 selesai**. B1 menambah validasi payload aditif pada `PUT /api/documents/:id`; B2 memperbaiki pembacaan respons dan pemulihan `view` di frontend; B3 memakai kolom `version` yang sudah ada sebagai ETag untuk `If-Match`. **Tidak ada skema, auth, atau RBAC yang diubah**, dan **tidak ada migrasi yang dijalankan**. Rencana frontend B3 serta B4–B5 di bawah belum diterapkan. Gerbang backup di Bagian 6 tetap wajib sebelum perintah yang mengubah skema dijalankan.
+Status: **B0 selesai (ditinjau ulang setelah P7); B1, B2, dan B3 selesai**. B1 menambah validasi payload aditif pada `PUT /api/documents/:id`; B2 memperbaiki pembacaan respons dan pemulihan `view` di frontend; B3 memakai kolom `version` yang sudah ada sebagai ETag untuk `If-Match` dan frontend sudah mengirimnya. **Tidak ada skema, auth, atau RBAC yang diubah**, dan **tidak ada migrasi yang dijalankan**. B4–B5 di bawah belum diterapkan. Gerbang backup di Bagian 6 tetap wajib sebelum perintah yang mengubah skema dijalankan.
 
 Riwayat B0 sebelumnya: `b36c23e` (audit awal + seed uji), `286a10e` (`GRADIOL_SKIP_AUTOMIGRATE`), `8898ad0` (catatan seed dan lingkungan). Tinjauan ulang ini memperbaiki dua kekeliruan references lama (`join_room_room state` → pesan `join_room` dan `room_state`; `app/app.go:48-51` → `app/app.go:56-62`) dan menambah celah yang baru terpetakan secara tepat. Repo backend tetap pada `main` sesuai pola commit backend sebelumnya; `bridge/` sengaja tidak disentuh.
 
@@ -89,7 +89,7 @@ Semua rute didaftarkan di `router/router.go:26-99`. Global middleware (semua rut
 | WS tidak mengenal `join_room`, tidak mengembalikan id sendiri, tidak menyalurkan urutan lapisan, antrean putus tidak ada | `ws/handlers.go:244-405`, `ws/protocol.go:6`, `lib/ws/client.js:51` | B5 |
 | `diagram_type` tidak bisa diubah lewat PUT | tidak ada di DTO; `@meta`/menu belum menulis ke server | B4 |
 
-## 4. Rencana B1–B5 (B1–B2 diterapkan, B3–B5 belum)
+## 4. Rencana B1–B5 (B1–B3 diterapkan, B4–B5 belum)
 
 Semua perubahan wajib **aditif dan kompatibel mundur**: rute lama tetap ada dengan bentuk respons yang sama (boleh menambah field), kolom baru nullable/default aman, tidak ada `DROP`/rename destruktif, auth/RBAC tidak dilemahkan, variabel baru hanya di `.env.example`, satu file migrasi per perubahan dengan langkah `down` bila framework mendukung.
 
@@ -108,8 +108,8 @@ Semua perubahan wajib **aditif dan kompatibel mundur**: rute lama tetap ada deng
 ### B3 — Concurrency (backend diterapkan)
 - **Backend ya:** `GET`, `PUT`, dan restore mengirim header `ETag: "<version>"` dari kolom yang sudah ada. `PUT` membaca `If-Match` **hanya dari header** ke `UpdateDocumentReq.IfMatch` (`json:"-"`), menerima bentuk `7`, `"7"`, `W/"7"`, daftar, dan `*`, lalu menolak revisi basi dengan `409 CONFLICT` berisi `current_version` dan `expected_version`. Tanpa `If-Match`, perilaku lama tetap diterima (kompatibel mundur).
 - **Backend ya:** `version` kini naik pada setiap perubahan nyata (judul, project, `content`, `view`), tidak hanya saat snapshot dibuat; snapshot riwayat tetap memakai jeda 2 menit dan hanya ditulis setelah penulisan kondisional menang. `repository.UpdateIfVersion` melakukan `WHERE id = ? AND version = ?` + `UPDATE` dalam satu statement, sehingga pengecekan dan penulisan tidak memiliki celah race. Klien lama yang tidak mengirim `If-Match` tetap memakai jalur yang sama tanpa konflik.
-- **Frontend (belum diterapkan di commit backend ini):** simpan revisi terakhir; `409` memunculkan dialog jujur **muat ulang / timpa** tanpa kehilangan edit lokal; autosave tidak menimpa edit rekan diam-diam; edit remote tidak memicu autosave balik tanpa sebab.
-- **Test baru (file baru):** `service/document_concurrency_test.go` menguji `If-Match` cocok/konflik/tanpa header, weak ETag, wildcard, daftar, payload buruk, dan fakta bahwa `if_match` di body JSON tidak pernah dipakai. E2E dua tab dengan konflik dan pilihan timpa menyusul pada commit frontend.
+- **Frontend ya:** commit frontend `428a39a` (`feat(editor): guard saves with optional If-Match revisions`) menyimpan revisi terakhir; `409` memunculkan dialog jujur **muat ulang / timpa** tanpa kehilangan edit lokal; autosave dihentikan saat dialog terbuka; edit remote tidak memicu autosave balik tanpa sebab. Rincian dan bukti ada di `PROGRESS.md` frontend.
+- **Test baru (file baru):** `service/document_concurrency_test.go` menguji `If-Match` cocok/konflik/tanpa header, weak ETag, wildcard, daftar, payload buruk, dan fakta bahwa `if_match` di body JSON tidak pernah dipakai. E2E dua tab dengan konflik dan pilihan timpa ada di `e2e/b3-conflict.mjs` frontend (**16/0** pada backend development).
 - **Migrasi:** memakai kolom `version` yang sudah ada agar tidak perlu migrasi. Keputusan ini dikunci di sini: B3 tidak menambah kolom baru.
 - **Rollback:** hapus `service/document_concurrency.go`, kembalikan `Update`, `UpdateIfVersion`, DTO, dan handler; tidak ada `down` migrasi karena tidak ada skema baru.
 
