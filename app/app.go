@@ -6,6 +6,7 @@ package app
 import (
 	"fmt"
 	"log"
+	"os"
 
 	"github.com/gofiber/fiber/v2"
 	goredis "github.com/redis/go-redis/v9"
@@ -30,6 +31,13 @@ type Instance struct {
 	Redis *goredis.Client // nil when Redis is unavailable
 }
 
+// shouldAutoMigrate reports whether this process may run the additive
+// DocumentVersion AutoMigrate call. E2E processes pointed at an already
+// migrated development database opt out with GRADIOL_SKIP_AUTOMIGRATE=1.
+func shouldAutoMigrate() bool {
+	return os.Getenv("GRADIOL_SKIP_AUTOMIGRATE") != "1"
+}
+
 // New creates a fully wired Fiber application with all middleware,
 // routes, and dependency injection configured.
 func New() (*Instance, error) {
@@ -45,9 +53,12 @@ func New() (*Instance, error) {
 		return nil, fmt.Errorf("database connect: %w", err)
 	}
 
-	// AutoMigrate models
-	if err := database.AutoMigrate(&model.DocumentVersion{}); err != nil {
-		return nil, fmt.Errorf("automigrate: %w", err)
+	// AutoMigrate models. The opt-out is only for E2E processes whose
+	// development database is already migrated; the default is unchanged.
+	if shouldAutoMigrate() {
+		if err := database.AutoMigrate(&model.DocumentVersion{}); err != nil {
+			return nil, fmt.Errorf("automigrate: %w", err)
+		}
 	}
 
 	log.Println("Connected to Supabase/PostgreSQL")

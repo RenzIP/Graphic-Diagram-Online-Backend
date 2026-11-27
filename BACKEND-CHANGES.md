@@ -1,6 +1,8 @@
 # BACKEND-CHANGES — audit dan rencana perubahan (B0)
 
-Status: **B0 selesai**. Belum ada migrasi yang diterapkan dan belum ada endpoint lama yang diubah. Perubahan kode sejauh ini hanya penambahan perintah seed uji dan satu nama variabel lingkungan di `.env.example`.
+Status: **B0 selesai**. Belum ada migrasi yang diterapkan oleh sesi ini dan belum ada endpoint lama yang diubah. Perubahan kode sejauh ini hanya penambahan perintah seed uji dan satu nama variabel lingkungan di `.env.example`.
+
+Catatan lingkungan (setelah Docker tersedia): container `db` lokal memakai `POSTGRES_DB=gradiol`, `POSTGRES_USER=gradiol`, dan volume `postgres_data`; skema `documents`, `document_versions`, `projects`, `user_profiles`, `workspace_members`, `workspaces` sudah ada di situ. Ini yang dipakai sebagai **database development**. Container `backend` yang sudah berjalan mewarisi `SUPABASE_DATABASE_URL` dari `.env` dan **tidak digunakan** untuk seed atau uji tulis. Untuk e2e nyata, proses backend terpisah dijalankan dengan `SUPABASE_DATABASE_URL` yang secara eksplisit mengarah ke DB development lokal, `REDIS_URL` lokal, dan `GRADIOL_SKIP_AUTOMIGRATE=1`. Flag baru ini **hanya** melewati `AutoMigrate(DocumentVersion)` karena skema sudah ada; default tetap memanggil AutoMigrate seperti sebelumnya. Ini bukan perubahan skema, bukan migrasi, dan tidak mengubah endpoint. Gerbang backup di Bagian 4 tetap wajib sebelum perintah migrasi lain. Kata sandi akun uji hanya disuntikkan lewat `E2E_SEED_PASSWORD` di lingkungan lokal dan tidak disimpan di repo.
 
 ## 1. Kontrak yang ada (dipetakan, tidak diubah)
 
@@ -44,5 +46,7 @@ Berhenti sampai user menulis **backup selesai**. Jangan menjalankan `migrate res
 
 - `go test ./...` lulus (termasuk 3 test baru di `cmd/e2eseed`).
 - `go build ./cmd/e2eseed` lulus.
-- Seed **belum dijalankan**: Docker tidak terpasang di mesin ini (`docker` tidak dikenal), jadi `docker compose up` dan koneksi seed ke DB belum teruji.
+- Docker kini tersedia (CLI ada di `C:\Users\Isep\AppData\Local\Programs\DockerDesktop\resources\bin\docker.exe`); `docker ps -a` menunjukkan container `db`, `redis`, `backend` berjalan dan container `migrate` selesai dengan kode 0. Container `backend` yang ada memakai `SUPABASE_DATABASE_URL` dari `.env`, jadi tidak dipakai untuk uji tulis.
+- DB development lokal sudah berisi keenam tabel di atas; seed akun uji **belum dijalankan** oleh sesi ini dan akan dijalankan dengan `SUPABASE_DATABASE_URL` yang di-overrides ke `postgresql://gradiol@localhost:5432/gradiol` (development), bukan ke URL di `.env`.
+- `app/app_test.go` membuktikan flag `GRADIOL_SKIP_AUTOMIGRATE` hanya aktif untuk nilai `1`; default tetap menjalankan AutoMigrate.
 - Tidak ada endpoint, auth, RBAC, atau data lama yang diubah.
