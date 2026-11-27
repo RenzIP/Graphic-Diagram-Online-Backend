@@ -170,6 +170,15 @@ func (s *DocumentService) Create(ctx context.Context, userID uuid.UUID, req dto.
 // Update modifies a document. Requires editor or owner role.
 // Increments version on content/view changes.
 func (s *DocumentService) Update(ctx context.Context, userID, docID uuid.UUID, req dto.UpdateDocumentReq) (*dto.DocumentResp, *pkg.AppError) {
+	// Keep content/view opaque: reject only obviously unsafe payloads before any
+	// write happens. Unknown nested fields are preserved byte-for-byte below.
+	if appErr := validateDocumentSection("content", req.Content); appErr != nil {
+		return nil, appErr
+	}
+	if appErr := validateDocumentSection("view", req.View); appErr != nil {
+		return nil, appErr
+	}
+
 	doc, appErr := s.docRepo.FindByID(ctx, docID)
 	if appErr != nil {
 		return nil, appErr
@@ -232,7 +241,7 @@ func (s *DocumentService) Update(ctx context.Context, userID, docID uuid.UUID, r
 				CreatedBy:  &userID,
 				CreatedAt:  time.Now(),
 			}
-			// If creation fails due to race condition (duplicate version), it's safe to ignore or error out. 
+			// If creation fails due to race condition (duplicate version), it's safe to ignore or error out.
 			// We'll let it error out as CreateVersion logs it, but it shouldn't happen often with throttling.
 			if err := s.docRepo.CreateVersion(ctx, oldVersion); err != nil {
 				return nil, err

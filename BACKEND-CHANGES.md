@@ -1,6 +1,6 @@
 # BACKEND-CHANGES — audit dan rencana perubahan (B0)
 
-Status: **B0 selesai (ditinjau ulang setelah P7)**. Sesi ini **tidak mengubah kode backend, skema, endpoint, auth, atau RBAC**, dan **tidak menjalankan migrasi apa pun**. Rencana B1–B5 di bawah belum diterapkan. Gerbang backup di Bagian 6 tetap wajib sebelum perintah yang mengubah skema dijalankan.
+Status: **B0 selesai (ditinjau ulang setelah P7); B1 selesai**. B1 hanya menambah validasi payload aditif pada `PUT /api/documents/:id` dan test baru; **tidak ada skema, endpoint, auth, atau RBAC yang diubah**, dan **tidak ada migrasi yang dijalankan**. Rencana B2–B5 di bawah belum diterapkan. Gerbang backup di Bagian 6 tetap wajib sebelum perintah yang mengubah skema dijalankan.
 
 Riwayat B0 sebelumnya: `b36c23e` (audit awal + seed uji), `286a10e` (`GRADIOL_SKIP_AUTOMIGRATE`), `8898ad0` (catatan seed dan lingkungan). Tinjauan ulang ini memperbaiki dua kekeliruan references lama (`join_room_room state` → pesan `join_room` dan `room_state`; `app/app.go:48-51` → `app/app.go:56-62`) dan menambah celah yang baru terpetakan secara tepat. Repo backend tetap pada `main` sesuai pola commit backend sebelumnya; `bridge/` sengaja tidak disentuh.
 
@@ -89,15 +89,15 @@ Semua rute didaftarkan di `router/router.go:26-99`. Global middleware (semua rut
 | WS tidak mengenal `join_room`, tidak mengembalikan id sendiri, tidak menyalurkan urutan lapisan, antrean putus tidak ada | `ws/handlers.go:244-405`, `ws/protocol.go:6`, `lib/ws/client.js:51` | B5 |
 | `diagram_type` tidak bisa diubah lewat PUT | tidak ada di DTO; `@meta`/menu belum menulis ke server | B4 |
 
-## 4. Rencana B1–B5 (belum diterapkan)
+## 4. Rencana B1–B5 (B1 diterapkan, B2–B5 belum)
 
 Semua perubahan wajib **aditif dan kompatibel mundur**: rute lama tetap ada dengan bentuk respons yang sama (boleh menambah field), kolom baru nullable/default aman, tidak ada `DROP`/rename destruktif, auth/RBAC tidak dilemahkan, variabel baru hanya di `.env.example`, satu file migrasi per perubahan dengan langkah `down` bila framework mendukung.
 
-### B1 — Kontrak data
-- **Backend:** pada `PUT /documents/:id`, terima `content`/`view` apa adanya (sudah demikian untuk nested JSON) dan batasi ukuran payload dengan aman; jangan menambah field wajib ke payload lama. Bila perlu menolak, kembalikan `400` dengan pesan jelas, bukan membuang properti diam-diam.
-- **Frontend:** pastikan autosave mengirim `content`/`view` lengkap dan tidak menulis default baru ke dokumen lama.
-- **Test baru (file baru):** Go test untuk `JSONB` passthrough dan PUT yang mempertahankan nested properti tak dikenal; e2e simpan→refresh pada dokumen uji.
-- **Rollback:** kembalikan handler/DTO dari commit ini; tidak ada skema baru.
+### B1 — Kontrak data (diterapkan)
+- **Backend ya:** `validateDocumentSection` di `service/document_contract.go` dipanggil di awal `DocumentService.Update`. Payload `content`/`view` harus berupa objek JSON valid dengan ukuran maksimal `MaxDocumentSectionBytes = 2 << 20` (2 MiB, di bawah `BodyLimit` default Fiber). Bytes asli **tidak dinormalisasi**: properti nested yang tidak dikenal tetap terbawa utuh ke `jsonb` dan ke respons. Payload salah bentuk/terlalu besar ditolak `400 BAD_REQUEST` dengan pesan jelas. Field yang dihilangkan atau `null` tetap berarti "tidak diubah" seperti sebelumnya. Tidak ada field wajib baru, DTO lama tidak diubah.
+- **Frontend ya:** autosave sudah mengirim `content` + `view` penuh (`lib/stores/document.js:164-172`); tidak diubah. E2E `b1-contract.mjs` mematikan autosave agar tidak menimpa field uji, lalu memulihkan dokumen contoh di `finally`.
+- **Test baru (file baru):** `service/document_contract_test.go`, `model/document_test.go`, `dto/document_test.go` (Go), dan `e2e/b1-contract.mjs` (browser nyata, 10/0). E2E membuktikan PUT menerima properti masa depan, respons dan GET mengembalikannya persis, payload array/oversized ditolak 400, dokumen `Flowmap user (e2e)` pulih, serta tidak ada page error. `e2e/run-all.mjs` menjalankan test ini hanya saat `E2E_BACKEND=1`.
+- **Rollback:** hapus `service/document_contract.go` + pemanggilannya di `service/document_service.go` dan test baru; tidak ada skema baru.
 
 ### B2 — Restore versi lengkap
 - **Backend:** sudah mengirim `content`+`view` di list dan restore; cukup jaga kontrak dan tambah test yang menegaskan keduanya tidak null/default.
@@ -153,3 +153,10 @@ Untuk lingkungan lokal: service `db` (nama container Compose derived, mis. `<pro
 - Database development lokal: `gradiol`/`gradiol`, volume `postgres_data`, enam tabel sudah ada. Seed uji sudah dijalankan dengan `SUPABASE_DATABASE_URL` yang di-overrides ke `postgresql://gradiol:gradiol_dev_password@127.0.0.1:5432/gradiol?sslmode=disable`, bukan URL di `.env`.
 - Backend development `8081` berjalan dengan `GRADIOL_SKIP_AUTOMIGRATE=1`, DB lokal, Redis lokal, JWT development. `e2e/backend-real.mjs` → **12/0** mencakup simpan→refresh dan kolaborasi dua tab.
 - Tidak ada endpoint, auth, RBAC, data lama, atau skema yang diubah pada tinjauan B0 ini. Belum ada migrasi, sehingga gerbang `"backup selesai"` belum dipicu.
+
+## 8. Verifikasi B1
+
+- `go test ./...` lulus dengan test baru di tiga file (`service/document_contract_test.go`, `model/document_test.go`, `dto/document_test.go`); `go build ./...` lulus.
+- Backend development `8081` dijalankan ulang dari biner hasil build dengan DB development lokal, Redis lokal, dan `GRADIOL_SKIP_AUTOMIGRATE=1`; `GET /api/health` → 200. Backend `8080` yang memakai Supabase produksi tidak disentuh.
+- Gerbang frontend penuh hijau: `npm run lint` → 0 error / 1 warning lama; `npm run build` → sukses; seluruh unit test → lulus; browser test `E2E_STRICT=1 E2E_BACKEND=1 node e2e/run-all.mjs` → `backend-real` 12/0, `b1-contract` 10/0, semua test lama tetap 0 fail.
+- Tidak ada migrasi, perubahan skema, atau perubahan kontrak yang merusak klien lama: PUT tanpa `content`/`view` dan PUT berisi field lama tetap diterima seperti semula.
