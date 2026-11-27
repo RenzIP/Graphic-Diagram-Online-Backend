@@ -154,7 +154,7 @@ Untuk lingkungan lokal: service `db` (nama container Compose derived, mis. `<pro
 
 - `go test ./...` lulus (3 test lama: `app/app_test.go`, `middleware/auth_fix_test.go`, `cmd/e2eseed/main_test.go`); tidak ada test backend baru pada tinjauan ini.
 - Docker CLI tersedia di `C:\Users\Isep\AppData\Local\Programs\DockerDesktop\resources\bin\docker.exe`. Container `db`, `redis`, `backend` berjalan; `migrate` selesai kode 0. Container `backend` `8080` mewarisi `SUPABASE_DATABASE_URL` produksi dari `.env` dan **tidak dipakai** untuk seed/uji tulis.
-- Database development lokal: `gradiol`/`gradiol`, volume `postgres_data`, enam tabel sudah ada. Seed uji sudah dijalankan dengan `SUPABASE_DATABASE_URL` yang di-overrides ke `postgresql://gradiol:gradiol_dev_password@127.0.0.1:5432/gradiol?sslmode=disable`, bukan URL di `.env`.
+- Database development lokal: user database development lokal (kredensial tidak dicatat di dokumentasi; lihat variabel lingkungan), volume `postgres_data`, enam tabel sudah ada. Seed uji sudah dijalankan dengan `SUPABASE_DATABASE_URL` yang di-overrides ke `postgresql://<user>:<password>@127.0.0.1:5432/<db>`, bukan URL di `.env`.
 - Backend development `8081` berjalan dengan `GRADIOL_SKIP_AUTOMIGRATE=1`, DB lokal, Redis lokal, JWT development. `e2e/backend-real.mjs` → **12/0** mencakup simpan→refresh dan kolaborasi dua tab.
 - Tidak ada endpoint, auth, RBAC, data lama, atau skema yang diubah pada tinjauan B0 ini. Belum ada migrasi, sehingga gerbang `"backup selesai"` belum dipicu.
 
