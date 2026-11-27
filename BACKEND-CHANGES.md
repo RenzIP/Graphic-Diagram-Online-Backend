@@ -1,6 +1,6 @@
 # BACKEND-CHANGES — audit dan rencana perubahan (B0)
 
-Status: **B0 selesai (ditinjau ulang setelah P7); B1, B2, B3, dan B4 selesai**. B1 menambah validasi payload aditif pada `PUT /api/documents/:id`; B2 memperbaiki pembacaan respons dan pemulihan `view` di frontend; B3 memakai kolom `version` yang sudah ada sebagai ETag untuk `If-Match` dan frontend sudah mengirimnya; B4 mengizinkan `diagram_type` opsional pada PUT memakai enum yang sudah ada. **Tidak ada skema, auth, atau RBAC yang diubah**, dan **tidak ada migrasi yang dijalankan**. B5 di bawah belum diterapkan. Gerbang backup di Bagian 6 tetap wajib sebelum perintah yang mengubah skema dijalankan.
+Status: **B0 selesai (ditinjau ulang setelah P7); B1, B2, B3, B4, dan B5 selesai**. B1 menambah validasi payload aditif pada `PUT /api/documents/:id`; B2 memperbaiki pembacaan respons dan pemulihan `view` di frontend; B3 memakai kolom `version` yang sudah ada sebagai ETag untuk `If-Match` dan frontend sudah mengirimnya; B4 mengizinkan `diagram_type` opsional pada PUT memakai enum yang sudah ada; B5 menjadikan `join_room` no-op, menambah identitas nyata di `room_state` dan tipe `move_node_order` tanpa memutus klien lama. **Tidak ada skema, auth, atau RBAC yang diubah**, dan **tidak ada migrasi yang dijalankan**. B6 dinilai layak sebagai struktur aditif tetapi belum diimplementasikan karena checkpoint P8 menunggu `"lanjut"`; B7 tidak dikerjakan. Gerbang backup di Bagian 6 tetap wajib sebelum perintah yang mengubah skema dijalankan.
 
 Riwayat B0 sebelumnya: `b36c23e` (audit awal + seed uji), `286a10e` (`GRADIOL_SKIP_AUTOMIGRATE`), `8898ad0` (catatan seed dan lingkungan). Tinjauan ulang ini memperbaiki dua kekeliruan references lama (`join_room_room state` → pesan `join_room` dan `room_state`; `app/app.go:48-51` → `app/app.go:56-62`) dan menambah celah yang baru terpetakan secara tepat. Repo backend tetap pada `main` sesuai pola commit backend sebelumnya; `bridge/` sengaja tidak disentuh.
 
@@ -86,10 +86,10 @@ Semua rute didaftarkan di `router/router.go:26-99`. Global middleware (semua rut
 | PUT membuang field top-level baru | `dto.UpdateDocumentReq` tidak punya `meta`/`diagram_type`; `BodyParser` ke struct | B1/B4 |
 | Riwayat belum dipulihkan lengkap di frontend | backend sudah mengirim `content`+`view`; `VersionHistory.js:27,49,53` salah baca envelope dan mengabaikan `view` | B2 |
 | Tidak ada revisi/ETag; autosave bisa menimpa edit rekan | tidak ada kolom ETag/`If-Match`; `service.Update` menimpa langsung | B3 |
-| WS tidak mengenal `join_room`, tidak mengembalikan id sendiri, tidak menyalurkan urutan lapisan, antrean putus tidak ada | `ws/handlers.go:244-405`, `ws/protocol.go:6`, `lib/ws/client.js:51` | B5 |
+| WS tidak mengenal `join_room`, tidak mengembalikan id sendiri, tidak menyalurkan urutan lapisan, antrean putus tidak ada | `ws/handlers.go:244-405`, `ws/protocol.go:6`, `lib/ws/client.js:51` | B5 (selesai) |
 | `diagram_type` tidak bisa diubah lewat PUT | tidak ada di DTO; `@meta`/menu belum menulis ke server | B4 |
 
-## 4. Rencana B1–B5 (B1–B4 diterapkan, B5 belum)
+## 4. Rencana B1–B5 (B1–B5 diterapkan)
 
 Semua perubahan wajib **aditif dan kompatibel mundur**: rute lama tetap ada dengan bentuk respons yang sama (boleh menambah field), kolom baru nullable/default aman, tidak ada `DROP`/rename destruktif, auth/RBAC tidak dilemahkan, variabel baru hanya di `.env.example`, satu file migrasi per perubahan dengan langkah `down` bila framework mendukung.
 
@@ -122,15 +122,17 @@ Semua perubahan wajib **aditif dan kompatibel mundur**: rute lama tetap ada deng
 - **Migrasi:** tidak ada. Tidak ada kolom/skema baru; gerbang `pg_dump` di Bagian 6 tidak terpicu.
 - **Rollback:** kembalikan DTO, service, repository, docs, dan penulisan frontend; tidak ada `down` migrasi karena tidak ada skema baru.
 
-### B5 — WebSocket
-- **Backend:** tangani `join_room` sebagai no-op yang sah (bukan error) dan sertakan `user_id` (JWT `sub`, bukan connection id) di `room_state`; tambah tipe `move_node_order` ke protokol dan relay ke klien lain; pertahankan seluruh tipe lama.
-- **Frontend:** simpan antrean pesan saat socket putus, kirim ulang saat connect, lalu lakukan resync; replikasi urutan lapisan lewat pesan baru; jangan mengganti mekanisme auth WS.
-- **Test baru (file baru):** Go test protokol `join_room`/`move_node_order`; e2e dua tab: lock milik sendiri dikenali, pindah urutan lapisan tersinkron, putus→connect mengirim ulang dan resync.
-- **Rollback:** kambalikan `ws/handlers.go`, `ws/protocol.go`, dan `lib/ws/client.js`; tidak ada skema baru.
+### B5 — WebSocket (diterapkan)
+- **Backend ya:** `join_room` menjadi no-op yang sah, bukan sumber pesan `error`. `room_state` kini menyertakan `user_id` dari JWT `sub` (bukan connection id), `client_id` untuk kunci lock lama, dan objek `user` sendiri, semuanya aditif. `move_node_order` ditambahkan ke enum protokol (juga dianggap mutasi untuk viewer) dan `node_ids` diteruskan ke rekan ruangan. Seluruh tipe lama mempertahankan nilai dan bentuk pesannya; auth WS tidak diubah.
+- **Frontend ya:** mutasi saat socket tidak OPEN diantrikan maksimal 200 pesan; `cursor_move` dan `join_room` tidak diantrikan. Setelah sambung kembali, antrean diputar ulang setelah `join_room`, lalu resync membedakan edit lokal yang baru diputar (kanvas dipertahankan) dari perubahan rekan yang hanya ada di API (dimuat lewat GET). Urutan lapisan mengirim `move_node_order` lebih dulu dan tetap `replace_document` untuk klien lama; penerima memakai `reorderNodesRemote` yang ditandai `remote` agar tidak memicu autosave balik. Identitas `room_state` dipakai `NodeItem` untuk mengenali lock sendiri.
+- **Test baru (file baru):** `ws/protocol_b5_test.go`, `ws/handlers_b5_test.go`, `test/test-p8-b5-collaboration.mjs`, `e2e/b5-collaboration.mjs`. E2E dua tab nyata membuktikan identitas, ketiadaan error `join_room`, sinkronisasi urutan lapisan + frame `move_node_order`, edit offline yang baru terkirim setelah reconnect, perubahan hanya lewat API yang masuk lewat resync GET, dan tanpa autosave balik.
+- **Bukti dan commit:** backend `7ed7342`, frontend `afc4cf8`. `go test ./...` dan `go build ./...` lulus; frontend 51 file unit lulus; `E2E_STRICT=1 E2E_BACKEND=1 node e2e/run-all.mjs` 0 fail dengan `b5-collaboration` 23/0. Rincian ada di `PROGRESS.md` frontend.
+- **Migrasi:** tidak ada. Tidak ada kolom, endpoint, auth, atau RBAC baru; gerbang `pg_dump` di Bagian 6 tidak terpicu.
+- **Rollback:** kembalikan `ws/handlers.go`, `ws/protocol.go`, dan file frontend B5; hapus test baru; tidak ada `down` migrasi karena tidak ada skema baru.
 
 ### B6 / B7 — opsional, terakhir
-- B6 multi-halaman: struktur aditif, diagram lama tetap satu halaman. **Belum direncanakan detail sampai B1–B5 selesai dan gerbang hijau.**
-- B7 Bagikan: hanya bila alur izin yang ada mendukung dan tetap lewat RBAC yang sama. **Belum direncanakan detail.**
+- B6 multi-halaman: **dinilai layak tetapi belum diimplementasikan**. `content`/`view` adalah JSONB opak; `view.pages` dan `content.nodes[].properties.pageId` dapat ditambahkan tanpa SQL migrasi, endpoint baru, atau perubahan backend. Syarat mutlak: dokumen tanpa `view.pages` tidak boleh disuntik `pages`/`pageId`, sehingga `Flowmap user` tetap satu halaman dan serialisasinya tidak berubah. Rencana detail dan alasan checkpoint ada di Bagian 13 dan di `PROGRESS.md` frontend.
+- B7 Bagikan: **tidak dikerjakan**. Jika nanti diputuskan, hanya boleh bila alur izin yang ada mendukung dan tetap lewat RBAC yang sama.
 - Komentar tersimpan, unggah gambar ke server, dan template per-user **tidak dikerjakan** kecuali P0–P12 selesai dan diminta.
 
 ## 5. Gerbang B
@@ -180,3 +182,25 @@ Untuk lingkungan lokal: service `db` (nama container Compose derived, mis. `<pro
 - Perbaikan lanjutan B3: `middleware/cors.go` kini mengizinkan header `If-Match` pada preflight. Sebelumnya browser menolak PUT dengan `CORS: Request header field if-match is not allowed`, sehingga konflik tidak pernah sampai ke handler; ini bukan perubahan auth/RBAC/skema.
 - E2E browser dua tab untuk dialog konflik dan pilihan timpa dijalankan setelah perbaikan CORS; buktinya dicatat di `PROGRESS.md` frontend pada commit B3.
 - Tidak ada skema atau migrasi; gerbang `backup selesai` belum dipicu.
+
+## 11. Verifikasi backend B4 (ringkasan)
+
+- Commit backend `c116f64`, frontend `4f9fae5`, dokumentasi penutup `537fe6f`. `PUT` menerima `diagram_type *string` opsional; `nil`/`null` mempertahankan nilai lama, enum di luar `flowchart|erd|usecase|sequence|mindmap|blank` ditolak `400 BAD_REQUEST` tanpa kenaikan versi. `go test ./...` dan `go build ./...` lulus; smoke development `8081` mencatat tipe berubah `mindmap` dan ditolak `gantt`, lalu tipe dikembalikan.
+- Tidak ada kolom, snapshot riwayat baru, atau migrasi. Rincian lengkap ada di Bagian 4 dan `PROGRESS.md` frontend.
+
+## 12. Verifikasi backend B5
+
+- Commit backend `7ed7342` (`feat(ws): add B5 identity, join no-op and order relay`), frontend `afc4cf8`. `bridge/` tidak disentuh; branch tetap `main` di backend dan `editor-upgrade` di frontend; tidak ada push/review/merge.
+- `gofmt` bersih pada `ws/protocol.go`, `ws/handlers.go`, `ws/protocol_b5_test.go`, `ws/handlers_b5_test.go`. `go test ./...` lulus termasuk dua file test baru; `go build ./...` lulus. Biner development dibuat di `D:\gradiol-temp\gradiol-api-b5.exe` dan `GET /api/health` menjawab `200`.
+- Kontrak wire yang dibuktikan: `join_room` tidak membalas `error`; `room_state` memuat `user_id` dari JWT `sub`, `client_id`, dan objek `user`; `move_node_order` membawa `node_ids` lengkap dan diteruskan ke rekan; viewer tetap diblokir untuk mutasi. Tipe dan nilai pesan lama tidak berubah.
+- Frontend: `npm run lint` 0 error / 1 warning lama, `npm run build` sukses, 51 file unit lulus (`test-p8-b5-collaboration.mjs` 20/0); `E2E_STRICT=1 E2E_BACKEND=1 node e2e/run-all.mjs` exit 0 dengan `b5-collaboration` 23/0 pada dua tab Edge sungguhan. Bukti disimpan di `e2e/b5-collaboration-results.json`; artefak lama yang berubah karena dijalankan ulang dikembalikan.
+- Uji hanya terhadap backend development `8081` dengan Postgres/Redis lokal dan `GRADIOL_SKIP_AUTOMIGRATE=1`. Backend `8080` yang memakai Supabase produksi tidak dipakai untuk uji tulis. Tidak ada kredensial, connection string, atau JWT secret yang dicatat di dokumen ini; nilai lingkungan development tetap dibaca dari variabel lingkungan.
+- `docker compose up` bersih dari nol termasuk migrasi tetap **belum teruji**. Tidak ada skema atau endpoint baru dan gerbang `backup selesai` belum dipicu.
+
+## 13. Evaluasi B6 pada checkpoint P8
+
+- **Hasil:** layak secara aditif, **belum diimplementasikan**. Tidak ditemukan blocker yang menuntut perubahan SQL, endpoint, atau backend.
+- **Bukti kontrak:** `model/document.go` memakai `json.RawMessage` untuk `content`/`view`; `dto/document.go` meneruskannya apa adanya; `service/document_contract.go` hanya memvalidasi objek JSON dan batas 2 MiB. Kunci nested yang belum dikenal tidak dibuang, sehingga `view.pages` dan `content.nodes[].properties.pageId` dapat hidup di payload yang sudah ada.
+- **Desain minimum bila dilanjutkan:** `view.pages = [{id, name}]` mengurutkan tab; `pageId` hanya ditulis ke `properties` node saat multi-halaman aktif; edge tidak diberi `pageId` tetapi visibilitasnya diturunkan dari kedua ujung; helper `getPageScopedState` dipakai renderer/panel/seleksi/ekspor; aksi halaman memakai history dan broadcast `replace_document` yang sudah ada; cursor tidak memerlukan tipe WS baru.
+- **Syarat regresi mutlak:** dokumen tanpa `view.pages` tidak boleh mendapat `pages` atau `pageId` saat load/save. `Flowmap user` tetap satu halaman implisit dengan `content`/`view` yang sama persis. Ini harus dibuktikan dengan unit test baru dan e2e browser nyata baru bila B6 dikerjakan; test lama tidak diubah atau dilemahkan.
+- **Alasan tidak dikerjakan sekarang:** checkpoint P8 meminta berhenti dan menunggu `"lanjut"`; B7 juga tidak dikerjakan. Rencana uji lengkap ada di `PROGRESS.md` frontend.
