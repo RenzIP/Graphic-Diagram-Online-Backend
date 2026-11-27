@@ -1,6 +1,6 @@
 # BACKEND-CHANGES — audit dan rencana perubahan (B0)
 
-Status: **B0 selesai (ditinjau ulang setelah P7); B1 selesai**. B1 hanya menambah validasi payload aditif pada `PUT /api/documents/:id` dan test baru; **tidak ada skema, endpoint, auth, atau RBAC yang diubah**, dan **tidak ada migrasi yang dijalankan**. Rencana B2–B5 di bawah belum diterapkan. Gerbang backup di Bagian 6 tetap wajib sebelum perintah yang mengubah skema dijalankan.
+Status: **B0 selesai (ditinjau ulang setelah P7); B1 dan B2 selesai**. B1 menambah validasi payload aditif pada `PUT /api/documents/:id`; B2 hanya memperbaiki pembacaan respons dan pemulihan `view` di frontend plus test baru. **Tidak ada skema, endpoint, auth, atau RBAC yang diubah**, dan **tidak ada migrasi yang dijalankan**. Rencana B3–B5 di bawah belum diterapkan. Gerbang backup di Bagian 6 tetap wajib sebelum perintah yang mengubah skema dijalankan.
 
 Riwayat B0 sebelumnya: `b36c23e` (audit awal + seed uji), `286a10e` (`GRADIOL_SKIP_AUTOMIGRATE`), `8898ad0` (catatan seed dan lingkungan). Tinjauan ulang ini memperbaiki dua kekeliruan references lama (`join_room_room state` → pesan `join_room` dan `room_state`; `app/app.go:48-51` → `app/app.go:56-62`) dan menambah celah yang baru terpetakan secara tepat. Repo backend tetap pada `main` sesuai pola commit backend sebelumnya; `bridge/` sengaja tidak disentuh.
 
@@ -89,7 +89,7 @@ Semua rute didaftarkan di `router/router.go:26-99`. Global middleware (semua rut
 | WS tidak mengenal `join_room`, tidak mengembalikan id sendiri, tidak menyalurkan urutan lapisan, antrean putus tidak ada | `ws/handlers.go:244-405`, `ws/protocol.go:6`, `lib/ws/client.js:51` | B5 |
 | `diagram_type` tidak bisa diubah lewat PUT | tidak ada di DTO; `@meta`/menu belum menulis ke server | B4 |
 
-## 4. Rencana B1–B5 (B1 diterapkan, B2–B5 belum)
+## 4. Rencana B1–B5 (B1–B2 diterapkan, B3–B5 belum)
 
 Semua perubahan wajib **aditif dan kompatibel mundur**: rute lama tetap ada dengan bentuk respons yang sama (boleh menambah field), kolom baru nullable/default aman, tidak ada `DROP`/rename destruktif, auth/RBAC tidak dilemahkan, variabel baru hanya di `.env.example`, satu file migrasi per perubahan dengan langkah `down` bila framework mendukung.
 
@@ -99,11 +99,11 @@ Semua perubahan wajib **aditif dan kompatibel mundur**: rute lama tetap ada deng
 - **Test baru (file baru):** `service/document_contract_test.go`, `model/document_test.go`, `dto/document_test.go` (Go), dan `e2e/b1-contract.mjs` (browser nyata, 10/0). E2E membuktikan PUT menerima properti masa depan, respons dan GET mengembalikannya persis, payload array/oversized ditolak 400, dokumen `Flowmap user (e2e)` pulih, serta tidak ada page error. `e2e/run-all.mjs` menjalankan test ini hanya saat `E2E_BACKEND=1`.
 - **Rollback:** hapus `service/document_contract.go` + pemanggilannya di `service/document_service.go` dan test baru; tidak ada skema baru.
 
-### B2 — Restore versi lengkap
-- **Backend:** sudah mengirim `content`+`view` di list dan restore; cukup jaga kontrak dan tambah test yang menegaskan keduanya tidak null/default.
-- **Frontend:** perbaiki `VersionHistory.js` untuk membaca envelope API yang sudah unwrapped (`res.data` bukan `res.data.data`), tampilkan jumlah node/edge, dan pulihkan `content` **dan** `view` lewat `documentStore.replaceDocument` yang menerima `view` secara opsional. Broadcast `replace_document` menyertakan `view` bila tersedia.
-- **Test baru (file baru):** unit test untuk mapped response restore + e2e browser nyata: ubah posisi/style → simpan → buka riwayat → restore → refresh → posisi/style kembali.
-- **Rollback:** kembalikan `VersionHistory.js` dan `replaceDocument`; tidak ada skema baru.
+### B2 — Restore versi lengkap (diterapkan)
+- **Backend:** tidak diubah. Kontrak lama tetap: list versi mengembalikan `{"data":[{content, view, ...}]}` dan restore mengembalikan `DocumentResp` dengan `content` + `view`. Test baru `dto/document_version_test.go` menegaskan kedua field ikut terserialisasi dan envelope `data` lama tetap ada.
+- **Frontend ya:** `lib/utils/versionHistory.js` membaca tiga bentuk respons (array, `{data:[...]}`, `{data:{data:[...]}}`) dan restore (doc telanjang / dibungkus) tanpa menebak. `VersionHistory.js` memakai helper itu, lalu memulihkan melalui `fromApiDocument(content, view)` sehingga posisi, style, dan routing edge ikut kembali. `documentStore.replaceDocument(next, view)` kini menerima `view` opsional dan `buildReplaceDocumentMessage` menyertakannya dalam broadcast `replace_document`; pemanggil lama tanpa `view` tetap memakai bentuk pesan lama.
+- **Test baru (file baru):** `dto/document_version_test.go` (Go), `test/test-p8-b2-version-history.mjs` (15/0), dan `e2e/b2-restore.mjs` (12/0, browser nyata). E2E: pilih versi tersimpan yang punya posisi → PUT view berbeda → buka riwayat → pulihkan versi itu → posisi di kanvas dan di API cocok → refresh → posisi tetap → dokumen contoh dipulihkan di `finally`.
+- **Rollback:** kembalikan `VersionHistory.js`, `lib/stores/document.js`, dan hapus helper/test baru; tidak ada skema baru.
 
 ### B3 — Concurrency
 - **Backend:** tambahkan nomor revisi/ETag yang **opsional**: respons `GET`/`PUT` boleh menyertakan header `ETag` atau field `version` yang sudah ada; `PUT` dengan `If-Match` membandingkan, konflik → `409` dengan payload konflik. Tanpa `If-Match`, perilaku lama tetap diterima (kompatibel mundur).
@@ -160,3 +160,10 @@ Untuk lingkungan lokal: service `db` (nama container Compose derived, mis. `<pro
 - Backend development `8081` dijalankan ulang dari biner hasil build dengan DB development lokal, Redis lokal, dan `GRADIOL_SKIP_AUTOMIGRATE=1`; `GET /api/health` → 200. Backend `8080` yang memakai Supabase produksi tidak disentuh.
 - Gerbang frontend penuh hijau: `npm run lint` → 0 error / 1 warning lama; `npm run build` → sukses; seluruh unit test → lulus; browser test `E2E_STRICT=1 E2E_BACKEND=1 node e2e/run-all.mjs` → `backend-real` 12/0, `b1-contract` 10/0, semua test lama tetap 0 fail.
 - Tidak ada migrasi, perubahan skema, atau perubahan kontrak yang merusak klien lama: PUT tanpa `content`/`view` dan PUT berisi field lama tetap diterima seperti semula.
+
+## 9. Verifikasi B2
+
+- `go test ./...` dan `go build ./...` lulus dengan `dto/document_version_test.go` sebagai file test baru; backend development tidak perlu dijalankan ulang karena tidak ada kode server yang diubah.
+- `test/test-p8-b2-version-history.mjs` → 15/0 membuktikan envelope API, pemetaan `content`+`view`, dan pesan `replace_document` tetap kompatibel.
+- `e2e/b2-restore.mjs` → 12/0 pada frontend `3001` + backend development `8081`: restore melalui UI mengembalikan posisi node, isi dokumen di API sama persis dengan versi yang dipilih, dan hasilnya bertahan setelah refresh.
+- `CONTROLS.md` sudah menaikkan baris riwayat menjadi **berfungsi** dengan bukti B2; lapisan dan retry sengaja tetap **belum teruji**.
