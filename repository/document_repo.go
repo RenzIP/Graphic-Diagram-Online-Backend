@@ -78,6 +78,28 @@ func (r *DocumentRepo) Update(ctx context.Context, doc *model.Document) *pkg.App
 	return nil
 }
 
+// UpdateIfVersion applies a write only while the stored revision still equals
+// the one the caller saw. The check and the write are a single SQL statement,
+// which closes the race window between FindByID and Save. It returns false on
+// a lost race so the service can answer 409 without overwriting a peer.
+func (r *DocumentRepo) UpdateIfVersion(ctx context.Context, doc *model.Document, expectedVersion int) (bool, *pkg.AppError) {
+	result := r.db.WithContext(ctx).
+		Model(&model.Document{}).
+		Where("id = ? AND version = ?", doc.ID, expectedVersion).
+		Updates(map[string]any{
+			"title":      doc.Title,
+			"project_id": doc.ProjectID,
+			"content":    doc.Content,
+			"view":       doc.View,
+			"version":    doc.Version,
+			"updated_at": doc.UpdatedAt,
+		})
+	if result.Error != nil {
+		return false, pkg.ErrInternal.WithMessage("failed to update document").WithDetails(result.Error.Error())
+	}
+	return result.RowsAffected > 0, nil
+}
+
 func (r *DocumentRepo) Delete(ctx context.Context, id uuid.UUID) *pkg.AppError {
 	// Delete all historical versions first to avoid orphaned data (Cascade Delete)
 	if err := r.db.WithContext(ctx).Delete(&model.DocumentVersion{}, "document_id = ?", id).Error; err != nil {

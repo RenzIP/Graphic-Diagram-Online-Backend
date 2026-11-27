@@ -168,7 +168,8 @@ func (s *DocumentService) Create(ctx context.Context, userID uuid.UUID, req dto.
 }
 
 // Update modifies a document. Requires editor or owner role.
-// Increments version on content/view changes.
+// Every actual change advances the version column, which doubles as the
+// ETag used by If-Match. Omitting If-Match keeps legacy last-write-wins.
 func (s *DocumentService) Update(ctx context.Context, userID, docID uuid.UUID, req dto.UpdateDocumentReq) (*dto.DocumentResp, *pkg.AppError) {
 	// Keep content/view opaque: reject only obviously unsafe payloads before any
 	// write happens. Unknown nested fields are preserved byte-for-byte below.
@@ -192,67 +193,91 @@ func (s *DocumentService) Update(ctx context.Context, userID, docID uuid.UUID, r
 		return nil, pkg.ErrForbidden.WithMessage("viewers cannot update documents")
 	}
 
-	bumpVersion := false
+	// Check before touching any field so a rejected write cannot leave a
+	// half-applied in-memory document behind.
+	expectedVersion := doc.Version
+	if appErr := validateIfMatch(req.IfMatch, expectedVersion); appErr != nil {
+		return nil, appErr
+	}
 
-	if req.Title != nil {
+	// Capture the pre-write state. The history snapshot is only created after
+	// the conditional write wins, so a losing writer never pollutes history.
+	oldContent, oldView := doc.Content, doc.View
+	changed := false
+	contentChanged := false
+
+	if req.Title != nil && *req.Title != doc.Title {
 		doc.Title = *req.Title
+		changed = true
 	}
 	if req.ProjectID != nil {
+		var next *uuid.UUID
 		if *req.ProjectID == "" {
-			doc.ProjectID = nil // set to orphan
+			next = nil // set to orphan
 		} else {
 			pid, err := uuid.Parse(*req.ProjectID)
 			if err != nil {
 				return nil, pkg.ErrBadRequest.WithMessage("invalid project_id")
 			}
-			doc.ProjectID = &pid
+			next = &pid
+		}
+		if !uuidPtrEqual(next, doc.ProjectID) {
+			doc.ProjectID = next
+			changed = true
 		}
 	}
-	if req.Content != nil {
+	if req.Content != nil && string(*req.Content) != string(doc.Content) {
 		doc.Content = model.JSONB(*req.Content)
-		bumpVersion = true
+		changed = true
+		contentChanged = true
 	}
-	if req.View != nil {
+	if req.View != nil && string(*req.View) != string(doc.View) {
 		doc.View = model.JSONB(*req.View)
-		bumpVersion = true
+		changed = true
+		contentChanged = true
 	}
 
-	if bumpVersion {
-		// Fetch the latest version to apply 2-minute throttling
+	shouldSnapshot := false
+	if contentChanged {
+		// Existing 2-minute throttle keeps the old snapshot behavior intact;
+		// version now advances on every change so If-Match stays meaningful.
 		latestVer, appErr := s.docRepo.GetLatestVersion(ctx, doc.ID)
 		if appErr != nil {
 			return nil, appErr
 		}
+		shouldSnapshot = latestVer == nil || time.Since(latestVer.CreatedAt) > 2*time.Minute
+	}
 
-		shouldSnapshot := false
-		if latestVer == nil {
-			shouldSnapshot = true
-		} else if time.Since(latestVer.CreatedAt) > 2*time.Minute {
-			shouldSnapshot = true
-		}
-
-		if shouldSnapshot {
-			oldVersion := &model.DocumentVersion{
-				ID:         uuid.New(),
-				DocumentID: doc.ID,
-				Version:    doc.Version,
-				Content:    doc.Content,
-				View:       doc.View,
-				CreatedBy:  &userID,
-				CreatedAt:  time.Now(),
-			}
-			// If creation fails due to race condition (duplicate version), it's safe to ignore or error out.
-			// We'll let it error out as CreateVersion logs it, but it shouldn't happen often with throttling.
-			if err := s.docRepo.CreateVersion(ctx, oldVersion); err != nil {
-				return nil, err
-			}
-			doc.Version++
-		}
+	if changed {
+		doc.Version++
 	}
 	doc.UpdatedAt = time.Now()
 
-	if appErr := s.docRepo.Update(ctx, doc); appErr != nil {
+	updated, appErr := s.docRepo.UpdateIfVersion(ctx, doc, expectedVersion)
+	if appErr != nil {
 		return nil, appErr
+	}
+	if !updated {
+		currentVersion := expectedVersion
+		if fresh, lookupErr := s.docRepo.FindByID(ctx, docID); lookupErr == nil && fresh != nil {
+			currentVersion = fresh.Version
+		}
+		return nil, versionConflictError(expectedVersion, currentVersion)
+	}
+
+	if shouldSnapshot {
+		snapshot := &model.DocumentVersion{
+			ID:         uuid.New(),
+			DocumentID: doc.ID,
+			Version:    expectedVersion,
+			Content:    oldContent,
+			View:       oldView,
+			CreatedBy:  &userID,
+			CreatedAt:  time.Now(),
+		}
+		if err := s.docRepo.CreateVersion(ctx, snapshot); err != nil {
+			return nil, err
+		}
 	}
 
 	return toDocumentResp(doc), nil

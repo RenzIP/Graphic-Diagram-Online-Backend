@@ -22,6 +22,12 @@ func NewDocumentHandler(docSvc *service.DocumentService) *DocumentHandler {
 	return &DocumentHandler{docSvc: docSvc}
 }
 
+// setDocumentETag exposes the existing version column as an ETag so clients
+// can send it back in If-Match without a new schema column.
+func setDocumentETag(c *fiber.Ctx, version int) {
+	c.Set("ETag", `"`+strconv.Itoa(version)+`"`)
+}
+
 // ListByProject godoc
 // @Summary      Get all documents by project
 // @Description  Retrieves a paginated list of documents inside a specific project
@@ -86,6 +92,7 @@ func (h *DocumentHandler) GetByID(c *fiber.Ctx) error {
 		return handleError(c, appErr)
 	}
 
+	setDocumentETag(c, resp.Version)
 	return pkg.WriteSuccess(c, fiber.StatusOK, resp)
 }
 
@@ -127,12 +134,14 @@ func (h *DocumentHandler) Create(c *fiber.Ctx) error {
 // @Produce      json
 // @Security     BearerAuth
 // @Param        id path string true "Document ID"
+// @Param        If-Match header string false "Expected document version/ETag; omit for legacy last-write-wins"
 // @Param        request body dto.UpdateDocumentReq true "Document Details"
 // @Success      200  {object}  dto.DocumentResp
 // @Failure      400  {object}  pkg.AppError
 // @Failure      401  {object}  pkg.AppError
 // @Failure      403  {object}  pkg.AppError
 // @Failure      404  {object}  pkg.AppError
+// @Failure      409  {object}  pkg.AppError
 // @Failure      500  {object}  pkg.AppError
 // @Router       /documents/{id} [put]
 func (h *DocumentHandler) Update(c *fiber.Ctx) error {
@@ -147,12 +156,14 @@ func (h *DocumentHandler) Update(c *fiber.Ctx) error {
 	if err := c.BodyParser(&req); err != nil {
 		return handleError(c, pkg.ErrBadRequest.WithMessage("invalid request body"))
 	}
+	req.IfMatch = c.Get("If-Match")
 
 	resp, appErr := h.docSvc.Update(c.UserContext(), userID, docID, req)
 	if appErr != nil {
 		return handleError(c, appErr)
 	}
 
+	setDocumentETag(c, resp.Version)
 	return pkg.WriteSuccess(c, fiber.StatusOK, resp)
 }
 
@@ -279,5 +290,6 @@ func (h *DocumentHandler) RestoreVersion(c *fiber.Ctx) error {
 		return handleError(c, appErr)
 	}
 
+	setDocumentETag(c, resp.Version)
 	return pkg.WriteSuccess(c, fiber.StatusOK, resp)
 }

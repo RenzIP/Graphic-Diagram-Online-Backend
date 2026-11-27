@@ -1,6 +1,6 @@
 # BACKEND-CHANGES — audit dan rencana perubahan (B0)
 
-Status: **B0 selesai (ditinjau ulang setelah P7); B1 dan B2 selesai**. B1 menambah validasi payload aditif pada `PUT /api/documents/:id`; B2 hanya memperbaiki pembacaan respons dan pemulihan `view` di frontend plus test baru. **Tidak ada skema, endpoint, auth, atau RBAC yang diubah**, dan **tidak ada migrasi yang dijalankan**. Rencana B3–B5 di bawah belum diterapkan. Gerbang backup di Bagian 6 tetap wajib sebelum perintah yang mengubah skema dijalankan.
+Status: **B0 selesai (ditinjau ulang setelah P7); B1, B2, dan backend B3 selesai**. B1 menambah validasi payload aditif pada `PUT /api/documents/:id`; B2 memperbaiki pembacaan respons dan pemulihan `view` di frontend; B3 memakai kolom `version` yang sudah ada sebagai ETag untuk `If-Match`. **Tidak ada skema, auth, atau RBAC yang diubah**, dan **tidak ada migrasi yang dijalankan**. Rencana frontend B3 serta B4–B5 di bawah belum diterapkan. Gerbang backup di Bagian 6 tetap wajib sebelum perintah yang mengubah skema dijalankan.
 
 Riwayat B0 sebelumnya: `b36c23e` (audit awal + seed uji), `286a10e` (`GRADIOL_SKIP_AUTOMIGRATE`), `8898ad0` (catatan seed dan lingkungan). Tinjauan ulang ini memperbaiki dua kekeliruan references lama (`join_room_room state` → pesan `join_room` dan `room_state`; `app/app.go:48-51` → `app/app.go:56-62`) dan menambah celah yang baru terpetakan secara tepat. Repo backend tetap pada `main` sesuai pola commit backend sebelumnya; `bridge/` sengaja tidak disentuh.
 
@@ -105,12 +105,13 @@ Semua perubahan wajib **aditif dan kompatibel mundur**: rute lama tetap ada deng
 - **Test baru (file baru):** `dto/document_version_test.go` (Go), `test/test-p8-b2-version-history.mjs` (15/0), dan `e2e/b2-restore.mjs` (12/0, browser nyata). E2E: pilih versi tersimpan yang punya posisi → PUT view berbeda → buka riwayat → pulihkan versi itu → posisi di kanvas dan di API cocok → refresh → posisi tetap → dokumen contoh dipulihkan di `finally`.
 - **Rollback:** kembalikan `VersionHistory.js`, `lib/stores/document.js`, dan hapus helper/test baru; tidak ada skema baru.
 
-### B3 — Concurrency
-- **Backend:** tambahkan nomor revisi/ETag yang **opsional**: respons `GET`/`PUT` boleh menyertakan header `ETag` atau field `version` yang sudah ada; `PUT` dengan `If-Match` membandingkan, konflik → `409` dengan payload konflik. Tanpa `If-Match`, perilaku lama tetap diterima (kompatibel mundur).
-- **Frontend:** simpan revisi terakhir; `409` memunculkan dialog jujur **muat ulang / timpa** tanpa kehilangan edit lokal; autosave tidak menimpa edit rekan diam-diam; edit remote tidak memicu autosave balik tanpa sebab.
-- **Test baru (file baru):** Go test `If-Match` cocok/konflik/tanpa header; e2e dua tab dengan konflik dan pilihan timpa.
-- **Migrasi:** bila diputuskan menambah kolom, gunakan `revisi INT NULL DEFAULT 1` atau memakai kolom `version` yang sudah ada; **pilih memakai kolom `version` yang sudah ada agar tidak perlu migrasi**. Keputusan ini dikunci di sini: B3 tidak menambah kolom baru.
-- **Rollback:** nonaktifkan pemeriksaan `If-Match`; tidak ada `down` migrasi karena tidak ada skema baru.
+### B3 — Concurrency (backend diterapkan)
+- **Backend ya:** `GET`, `PUT`, dan restore mengirim header `ETag: "<version>"` dari kolom yang sudah ada. `PUT` membaca `If-Match` **hanya dari header** ke `UpdateDocumentReq.IfMatch` (`json:"-"`), menerima bentuk `7`, `"7"`, `W/"7"`, daftar, dan `*`, lalu menolak revisi basi dengan `409 CONFLICT` berisi `current_version` dan `expected_version`. Tanpa `If-Match`, perilaku lama tetap diterima (kompatibel mundur).
+- **Backend ya:** `version` kini naik pada setiap perubahan nyata (judul, project, `content`, `view`), tidak hanya saat snapshot dibuat; snapshot riwayat tetap memakai jeda 2 menit dan hanya ditulis setelah penulisan kondisional menang. `repository.UpdateIfVersion` melakukan `WHERE id = ? AND version = ?` + `UPDATE` dalam satu statement, sehingga pengecekan dan penulisan tidak memiliki celah race. Klien lama yang tidak mengirim `If-Match` tetap memakai jalur yang sama tanpa konflik.
+- **Frontend (belum diterapkan di commit backend ini):** simpan revisi terakhir; `409` memunculkan dialog jujur **muat ulang / timpa** tanpa kehilangan edit lokal; autosave tidak menimpa edit rekan diam-diam; edit remote tidak memicu autosave balik tanpa sebab.
+- **Test baru (file baru):** `service/document_concurrency_test.go` menguji `If-Match` cocok/konflik/tanpa header, weak ETag, wildcard, daftar, payload buruk, dan fakta bahwa `if_match` di body JSON tidak pernah dipakai. E2E dua tab dengan konflik dan pilihan timpa menyusul pada commit frontend.
+- **Migrasi:** memakai kolom `version` yang sudah ada agar tidak perlu migrasi. Keputusan ini dikunci di sini: B3 tidak menambah kolom baru.
+- **Rollback:** hapus `service/document_concurrency.go`, kembalikan `Update`, `UpdateIfVersion`, DTO, dan handler; tidak ada `down` migrasi karena tidak ada skema baru.
 
 ### B4 — `diagram_type`
 - **Backend:** tambahkan `diagram_type *string` ke `UpdateDocumentReq` dengan validasi longgar terhadap enum yang sudah ada; field opsional, tidak mengubah respons lama. Perubahan dari `@meta` DSL/menu dikirim ke PUT.
@@ -167,3 +168,11 @@ Untuk lingkungan lokal: service `db` (nama container Compose derived, mis. `<pro
 - `test/test-p8-b2-version-history.mjs` → 15/0 membuktikan envelope API, pemetaan `content`+`view`, dan pesan `replace_document` tetap kompatibel.
 - `e2e/b2-restore.mjs` → 12/0 pada frontend `3001` + backend development `8081`: restore melalui UI mengembalikan posisi node, isi dokumen di API sama persis dengan versi yang dipilih, dan hasilnya bertahan setelah refresh.
 - `CONTROLS.md` sudah menaikkan baris riwayat menjadi **berfungsi** dengan bukti B2; lapisan dan retry sengaja tetap **belum teruji**.
+
+## 10. Verifikasi backend B3
+
+- `go test ./...` lulus dengan `service/document_concurrency_test.go` sebagai file baru; `go build ./...` lulus.
+- Backend development `8081` dijalankan ulang dari `D:\gradiol-temp\gradiol-api-b3.exe` dengan DB lokal, Redis lokal, JWT development, dan `GRADIOL_SKIP_AUTOMIGRATE=1`. `GET /api/documents/<id>` mengembalikan `ETag: "23"` dan `version: 23`.
+- Smoke nyata terhadap API development: `PUT` dengan `If-Match: "23"` → `200` dan versi `24`; `PUT` basi dengan `If-Match: "23"` → `409 {"code":"CONFLICT","details":{"current_version":24,"expected_version":23},...}`; `PUT` tanpa `If-Match` → `200` dan versi `25`. Isi dokumen uji tidak berubah karena ketiga body memakai `content`/`view` asli.
+- E2E browser dua tab untuk dialog konflik dan pilihan timpa **belum teruji** pada commit backend ini; gerbang itu diwajibkan sebelum B3 dinyatakan selesai di `PROGRESS.md`.
+- Tidak ada skema atau migrasi; gerbang `backup selesai` belum dipicu.

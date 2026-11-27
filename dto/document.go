@@ -21,6 +21,9 @@ type UpdateDocumentReq struct {
 	ProjectID *string          `json:"project_id"` // nullable — can move or set to null
 	Content   *json.RawMessage `json:"content" swaggertype:"object"`
 	View      *json.RawMessage `json:"view" swaggertype:"object"`
+	// IfMatch comes from the HTTP If-Match header, never from the JSON body.
+	// Old clients omit it and keep the previous last-write-wins behavior.
+	IfMatch string `json:"-"`
 }
 
 // DocumentResp is the full response for a single document (GET /api/documents/:id).
