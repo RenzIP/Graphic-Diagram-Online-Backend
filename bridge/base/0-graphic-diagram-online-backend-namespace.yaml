@@ -1,0 +1,8 @@
+#! 0-graphic-diagram-online-backend-namespace.yaml
+# Generated code, do not edit
+apiVersion: v1
+kind: Namespace
+metadata:
+    name: graphic-diagram-online-backend
+    labels:
+        com.docker.compose.project: graphic-diagram-online-backend

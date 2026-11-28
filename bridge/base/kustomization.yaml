@@ -1,0 +1,19 @@
+#! kustomization.yaml
+# Generated code, do not edit
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+    - 0-graphic-diagram-online-backend-namespace.yaml
+    - backend-deployment.yaml
+    - backend-expose.yaml
+    - backend-service.yaml
+    - db-deployment.yaml
+    - db-expose.yaml
+    - db-postgres-data-persistentVolumeClaim.yaml
+    - db-service.yaml
+    - default-network-policy.yaml
+    - migrate-deployment.yaml
+    - migrate-expose.yaml
+    - redis-deployment.yaml
+    - redis-expose.yaml
+    - redis-service.yaml

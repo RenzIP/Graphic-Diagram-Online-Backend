@@ -1,0 +1,72 @@
+#! backend-deployment.yaml
+# Generated code, do not edit
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+    name: backend
+    namespace: graphic-diagram-online-backend
+    labels:
+        com.docker.compose.project: graphic-diagram-online-backend
+        com.docker.compose.service: backend
+spec:
+    replicas: 1
+    selector:
+        matchLabels:
+            com.docker.compose.project: graphic-diagram-online-backend
+            com.docker.compose.service: backend
+    strategy:
+        type: Recreate
+    template:
+        metadata:
+            labels:
+                com.docker.compose.project: graphic-diagram-online-backend
+                com.docker.compose.service: backend
+                com.docker.compose.network.default: "true"
+        spec:
+            restartPolicy: unless-stopped
+            containers:
+                - name: backend
+                  image: graphic-diagram-online-backend-backend
+                  imagePullPolicy: IfNotPresent
+                  env:
+                    - name: BACKEND_URL
+                      value: "http://localhost:8080"
+                    - name: ENV
+                      value: "development"
+                    - name: FRONTEND_URL
+                      value: "http://localhost:3000"
+                    - name: GITHUB_CLIENT_ID
+                      value: "Ov23liY9Eb8kzqGb0S59"
+                    - name: GITHUB_CLIENT_SECRET
+                      valueFrom:
+                        secretKeyRef:
+                          name: backend-secrets
+                          key: GITHUB_CLIENT_SECRET
+                    - name: GOOGLE_CLIENT_ID
+                      value: "424483887779-prqa4dassk04qgv48brb95kamqec28hr.apps.googleusercontent.com"
+                    - name: GOOGLE_CLIENT_SECRET
+                      valueFrom:
+                        secretKeyRef:
+                          name: backend-secrets
+                          key: GOOGLE_CLIENT_SECRET
+                    - name: JWT_SECRET
+                      valueFrom:
+                        secretKeyRef:
+                          name: backend-secrets
+                          key: JWT_SECRET
+                    - name: LOG_FORMAT
+                      value: "text"
+                    - name: LOG_LEVEL
+                      value: "debug"
+                    - name: PORT
+                      value: "8080"
+                    - name: REDIS_URL
+                      value: "redis://redis:6379"
+                    - name: SUPABASE_DATABASE_URL
+                      valueFrom:
+                        secretKeyRef:
+                          name: backend-secrets
+                          key: SUPABASE_DATABASE_URL
+                  ports:
+                    - name: backend-8080
+                      containerPort: 8080
