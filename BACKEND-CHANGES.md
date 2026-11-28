@@ -130,10 +130,26 @@ Semua perubahan wajib **aditif dan kompatibel mundur**: rute lama tetap ada deng
 - **Migrasi:** tidak ada. Tidak ada kolom, endpoint, auth, atau RBAC baru; gerbang `pg_dump` di Bagian 6 tidak terpicu.
 - **Rollback:** kembalikan `ws/handlers.go`, `ws/protocol.go`, dan file frontend B5; hapus test baru; tidak ada `down` migrasi karena tidak ada skema baru.
 
-### B6 / B7 — opsional, terakhir
-- B6 multi-halaman: **dinilai layak tetapi belum diimplementasikan**. `content`/`view` adalah JSONB opak; `view.pages` dan `content.nodes[].properties.pageId` dapat ditambahkan tanpa SQL migrasi, endpoint baru, atau perubahan backend. Syarat mutlak: dokumen tanpa `view.pages` tidak boleh disuntik `pages`/`pageId`, sehingga `Flowmap user` tetap satu halaman dan serialisasinya tidak berubah. Rencana detail dan alasan checkpoint ada di Bagian 13 dan di `PROGRESS.md` frontend.
+### B6 - multi-halaman (frontend saja, selesai)
+- **Backend tidak berubah:** `content`/`view` tetap `json.RawMessage` (JSONB) yang diteruskan apa adanya; `service/document_contract.go` tetap hanya memvalidasi objek JSON dan batas 2 MiB. Tidak ada kolom, skema, migrasi SQL, endpoint, auth, atau RBAC baru.
+- **Frontend ya:** commit `137fc72` (`feat(editor): add B6 page tabs and page-scoped rendering`) menyimpan `view.pages = [{id, name}]` dan keanggotaan `data.pageId` di `content.nodes[].data`. Kunci baru hanya ditulis saat mode multi-halaman aktif; dokumen tanpa `view.pages` kembali ke objek state apa adanya sehingga `Flowmap user` tetap satu halaman dan serialisasinya tidak berubah. Aksi halaman memakai history dan broadcast `replace_document` yang sudah ada; tidak ada tipe wire baru. Rincian dan bukti ada di `PROGRESS.md` frontend.
+- **Test baru (file baru):** `test/test-p8-b6-pages.mjs` (34/0) dan `e2e/b6-pages.mjs` (18/0, dua tab Edge nyata). E2E membuktikan dokumen lama tanpa kunci baru, tab tersinkron, node halaman 2 tersembunyi di halaman 1, simpan → refresh → GET, ganti nama/pindah/hapus, dan tidak ada error halaman.
+- **Migrasi:** tidak ada; gerbang `pg_dump` di Bagian 6 tidak terpicu.
+- **Rollback:** hapus `PageTabs.js`, `lib/stores/page.js`, `lib/utils/pages.js`, dan kembalikan file frontend B6; backend tidak perlu diubah.
+
+### OAuth - callback Google/GitHub dapat diarahkan (diterapkan)
+- **Backend ya:** `config.Config` menerima `GOOGLE_REDIRECT_URI` dan `GITHUB_REDIRECT_URI` opsional. `oauthRedirectURI()` memakai override bila diisi dan akan memakai `BackendURL + /api/auth/<provider>/callback` persis seperti semula bila kosong, sehingga produksi kompatibel mundur. `GRADIOL_ENV_FILE` memuat `.env` absolut saat proses dev dijalankan dari direktori lain; `godotenv.Load` tidak menimpa variabel yang sudah disetel proses. Log kegagalan CSRF tidak lagi mencatat `state`/cookie.
+- **Bukan perubahan auth/RBAC:** client id/secret, scopes, pembuatan JWT, cookie, dan alur callback tidak diubah; hanya sumber `redirect_uri` dan kemampuan memuat env eksplisit. Tidak ada nilai rahasia yang ditulis ke repo atau dokumentasi.
+- **Frontend ya:** commit `ef8a1e6` (`test(e2e): prove OAuth redirect wiring from login buttons to provider`) menambah `e2e/oauth-smoke.mjs` (14/0). `.env.example` dan `README.md` menjelaskan bahwa `NEXT_PUBLIC_*` di-inline saat build, sehingga frontend harus di-build ulang dengan port `8081` sebelum `next start -p 3001`.
+- **Dokumentasi deployment:** `.env.example` mendokumentasikan dua override callback, `BACKEND_URL`, dan `GRADIOL_ENV_FILE`; `render.yaml` menambah dua env opsional; `.github/workflows/deploy-gcf.yml` memperbaiki nama secret GitHub menjadi `GITHUB_CLIENT_ID`/`GITHUB_CLIENT_SECRET` dan meneruskan kedua override. Plugin/secret lain tidak diubah.
+- **Test baru (file baru):** `config/config_oauth_test.go` dan `handler/auth_oauth_test.go` hanya memakai id placeholder; tidak ada kredensial asli yang dibaca atau dicetak.
+- **Bukti dan commit:** backend `e3641ce`, frontend `ef8a1e6`. `go test ./...` dan `go build ./...` lulus. Backend development `8081` dijalankan ulang dari `D:\gradiol-temp\gradiol-api-b6.exe` dengan kredensial disuntikkan lewat lingkungan proses (tidak ditampilkan), DB/Redis lokal, `GRADIOL_SKIP_AUTOMIGRATE=1`, `BACKEND_URL=http://localhost:8081`, `FRONTEND_URL=http://localhost:3001`. GET `/api/auth/google` dan `/api/auth/github` → 307, `client_id` hadir, `state` hadir, callback persis di port `8081`. Frontend di-build ulang dengan `NEXT_PUBLIC_*` `8081`; `E2E_STRICT=1 node e2e/oauth-smoke.mjs` 14/0 dan tur penuh 0 fail. Konsent penuh pada akun penyedia **belum teruji**. Rincian ada di `PROGRESS.md` frontend.
+- **Migrasi:** tidak ada; gerbang `pg_dump` tidak terpicu.
+- **Rollback:** kembalikan `config/config.go` dan `handler/auth.go`, hapus dua file test baru dan entri env dokumentasi; tidak ada `down` migrasi.
+
+### B7 - opsional, terakhir
 - B7 Bagikan: **tidak dikerjakan**. Jika nanti diputuskan, hanya boleh bila alur izin yang ada mendukung dan tetap lewat RBAC yang sama.
-- Komentar tersimpan, unggah gambar ke server, dan template per-user **tidak dikerjakan** kecuali P0–P12 selesai dan diminta.
+- Komentar tersimpan, unggah gambar ke server, dan template per-user **tidak dikerjakan** kecuali P0-P12 selesai dan diminta.
 
 ## 5. Gerbang B
 
@@ -197,10 +213,19 @@ Untuk lingkungan lokal: service `db` (nama container Compose derived, mis. `<pro
 - Uji hanya terhadap backend development `8081` dengan Postgres/Redis lokal dan `GRADIOL_SKIP_AUTOMIGRATE=1`. Backend `8080` yang memakai Supabase produksi tidak dipakai untuk uji tulis. Tidak ada kredensial, connection string, atau JWT secret yang dicatat di dokumen ini; nilai lingkungan development tetap dibaca dari variabel lingkungan.
 - `docker compose up` bersih dari nol termasuk migrasi tetap **belum teruji**. Tidak ada skema atau endpoint baru dan gerbang `backup selesai` belum dipicu.
 
-## 13. Evaluasi B6 pada checkpoint P8
+## 13. Verifikasi B6 (frontend saja)
 
-- **Hasil:** layak secara aditif, **belum diimplementasikan**. Tidak ditemukan blocker yang menuntut perubahan SQL, endpoint, atau backend.
-- **Bukti kontrak:** `model/document.go` memakai `json.RawMessage` untuk `content`/`view`; `dto/document.go` meneruskannya apa adanya; `service/document_contract.go` hanya memvalidasi objek JSON dan batas 2 MiB. Kunci nested yang belum dikenal tidak dibuang, sehingga `view.pages` dan `content.nodes[].properties.pageId` dapat hidup di payload yang sudah ada.
-- **Desain minimum bila dilanjutkan:** `view.pages = [{id, name}]` mengurutkan tab; `pageId` hanya ditulis ke `properties` node saat multi-halaman aktif; edge tidak diberi `pageId` tetapi visibilitasnya diturunkan dari kedua ujung; helper `getPageScopedState` dipakai renderer/panel/seleksi/ekspor; aksi halaman memakai history dan broadcast `replace_document` yang sudah ada; cursor tidak memerlukan tipe WS baru.
-- **Syarat regresi mutlak:** dokumen tanpa `view.pages` tidak boleh mendapat `pages` atau `pageId` saat load/save. `Flowmap user` tetap satu halaman implisit dengan `content`/`view` yang sama persis. Ini harus dibuktikan dengan unit test baru dan e2e browser nyata baru bila B6 dikerjakan; test lama tidak diubah atau dilemahkan.
-- **Alasan tidak dikerjakan sekarang:** checkpoint P8 meminta berhenti dan menunggu `"lanjut"`; B7 juga tidak dikerjakan. Rencana uji lengkap ada di `PROGRESS.md` frontend.
+- **Hasil:** selesai sebagai struktur aditif; tidak ada blocker yang menuntut perubahan SQL, endpoint, atau backend. Commit frontend `137fc72`.
+- **Bukti kontrak yang dipakai:** `model/document.go` memakai `json.RawMessage` untuk `content`/`view`; `dto/document.go` meneruskannya apa adanya; `service/document_contract.go` hanya memvalidasi objek JSON dan batas 2 MiB. Kunci nested yang belum dikenal tidak dibuang, sehingga `view.pages` dan `data.pageId` hidup di payload lama tanpa kolom baru.
+- **Yang diterapkan frontend:** `view.pages = [{id, name}]` mengurutkan tab; `pageId` hanya ditulis ke `data` node saat multi-halaman aktif; edge tidak diberi `pageId` tetapi visibilitasnya diturunkan dari kedua ujung; `getPageScopedState` dipakai renderer/panel/seleksi/ekspor/DSL; aksi halaman memakai history dan broadcast `replace_document` yang sudah ada; cursor tidak memerlukan tipe WS baru.
+- **Syarat regresi terbukti:** dokumen tanpa `view.pages` tidak mendapat `pages` atau `pageId` saat load/save. `Flowmap user (e2e)` tetap satu halaman; e2e `b6-pages` 18/0 mencatat `pages=false, pageIds=0` pada seed legacy dan memulihkan diagram asli. Unit `test-p8-b6-pages.mjs` 34/0; test lama tidak diubah atau dilemahkan.
+- **Gerbang:** `go test ./...` dan `go build ./...` lulus (backend tidak diubah); frontend lint 0 error/1 warning lama, build sukses, 52 file unit lulus, tur penuh `E2E_STRICT=1 E2E_BACKEND=1 node e2e/run-all.mjs` exit 0 dengan 0 fail. Tidak ada migrasi; `pg_dump` belum dipicu.
+
+## 14. Verifikasi perbaikan redirect OAuth
+
+- Commit backend `e3641ce`, frontend `ef8a1e6`; `bridge/` tidak disentuh; tidak ada push, review, atau merge.
+- `gofmt` bersih pada `config/config.go`, `handler/auth.go`, `config/config_oauth_test.go`, `handler/auth_oauth_test.go`. `go test ./...` lulus termasuk dua file test baru; `go build ./...` lulus. Biner development dibuat di `D:\gradiol-temp\gradiol-api-b6.exe`.
+- Backend `8081` dijalankan ulang dengan kredensial OAuth disuntikkan lewat lingkungan proses (nilai tidak dicetak), DB/Redis lokal, `GRADIOL_SKIP_AUTOMIGRATE=1`, `BACKEND_URL=http://localhost:8081`, `FRONTEND_URL=http://localhost:3001`. Backend `8080` yang memakai Supabase produksi tidak dipakai untuk uji tulis.
+- Probe nyata: GET `/api/auth/google` dan `/api/auth/github` mengembalikan 307 ke host penyedia dengan `client_id` dan `state` hadir serta `redirect_uri=http://localhost:8081/api/auth/<provider>/callback`. Sebelum perbaikan, `client_id` kosong dan callback menunjuk `8080`, sehingga penyedia menolak dengan "akses di blokir : error otorisasi" sebelum callback backend dipanggil.
+- Frontend di-build ulang dengan `NEXT_PUBLIC_API_URL=http://localhost:8081` dan `NEXT_PUBLIC_WS_URL=ws://localhost:8081/ws`; `next start -p 3001` memakai hasil build tersebut. `E2E_STRICT=1 node e2e/oauth-smoke.mjs` → 14/0 dari tombol login sungguhan; tur penuh tetap 0 fail.
+- Tidak ada kredensial, connection string, JWT secret, atau token yang ditulis ke dokumen ini atau ke commit. Konsent penuh pada akun Google/GitHub dan callback produksi **belum teruji**; yang dibuktikan adalah perakitan URL, status redirect, dan port callback. B7 tetap tidak dikerjakan.
