@@ -27,13 +27,17 @@ type Config struct {
 	// JWT (self-signed)
 	JWTSecret string
 
-	// OAuth — Google
+	// OAuth — Google. RedirectURI is optional; when empty it falls back to
+	// BackendURL + /api/auth/google/callback (the original behaviour).
 	GoogleClientID     string
 	GoogleClientSecret string
+	GoogleRedirectURI  string
 
-	// OAuth — GitHub
+	// OAuth — GitHub. RedirectURI is optional; when empty it falls back to
+	// BackendURL + /api/auth/github/callback (the original behaviour).
 	GitHubClientID     string
 	GitHubClientSecret string
+	GitHubRedirectURI  string
 
 	// Redis
 	RedisURL string
@@ -62,8 +66,10 @@ func Load() (*Config, error) {
 		JWTSecret:          getEnv("JWT_SECRET", "dev-secret-change-me"),
 		GoogleClientID:     getEnv("GOOGLE_CLIENT_ID", ""),
 		GoogleClientSecret: getEnv("GOOGLE_CLIENT_SECRET", ""),
+		GoogleRedirectURI:  getEnv("GOOGLE_REDIRECT_URI", ""),
 		GitHubClientID:     getEnv("GITHUB_CLIENT_ID", ""),
 		GitHubClientSecret: getEnv("GITHUB_CLIENT_SECRET", ""),
+		GitHubRedirectURI:  getEnv("GITHUB_REDIRECT_URI", ""),
 		RedisURL:           getEnv("REDIS_URL", "redis://localhost:6379"),
 		FrontendURL:        getEnv("FRONTEND_URL", "http://localhost:3000"),
 		BackendURL:         getEnv("BACKEND_URL", "http://localhost:8080"),
@@ -111,6 +117,16 @@ func getEnvInt(key string, fallback int) int {
 }
 
 func loadDotEnv() {
+	// GRADIOL_ENV_FILE lets a dev process launched from an arbitrary working
+	// directory load the real .env explicitly. godotenv.Load never overrides
+	// variables already set in the process environment, so explicit values
+	// (including OAuth credentials injected by a test runner) still win.
+	if override := os.Getenv("GRADIOL_ENV_FILE"); override != "" {
+		if _, err := os.Stat(override); err == nil {
+			_ = godotenv.Load(override)
+			return
+		}
+	}
 	for _, path := range []string{".env", "backend/.env", "../.env", "../../.env"} {
 		if _, err := os.Stat(path); err == nil {
 			_ = godotenv.Load(path)

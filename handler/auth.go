@@ -174,7 +174,8 @@ func (h *AuthHandler) GoogleCallback(c *fiber.Ctx) error {
 	state := c.Query("state")
 	cookieState := c.Cookies("oauth_state")
 	if state == "" || cookieState == "" || state != cookieState {
-		log.Printf("[Auth] Google callback CSRF validation failed: state=%s, cookie=%s", state, cookieState)
+		// Never log CSRF state values — they are single-use secrets.
+		log.Println("[Auth] Google callback CSRF validation failed")
 		return c.Redirect(h.cfg.FrontendURL+"/login?error=csrf_validation_failed", fiber.StatusTemporaryRedirect)
 	}
 	// Clear the state cookie
@@ -238,7 +239,8 @@ func (h *AuthHandler) GitHubCallback(c *fiber.Ctx) error {
 	state := c.Query("state")
 	cookieState := c.Cookies("oauth_state")
 	if state == "" || cookieState == "" || state != cookieState {
-		log.Printf("[Auth] GitHub callback CSRF validation failed: state=%s, cookie=%s", state, cookieState)
+		// Never log CSRF state values — they are single-use secrets.
+		log.Println("[Auth] GitHub callback CSRF validation failed")
 		return c.Redirect(h.cfg.FrontendURL+"/login?error=csrf_validation_failed", fiber.StatusTemporaryRedirect)
 	}
 	// Clear the state cookie
@@ -330,6 +332,20 @@ func (h *AuthHandler) signJWT(userID uuid.UUID, username, role string) (string, 
 }
 
 func (h *AuthHandler) oauthRedirectURI(provider string) string {
+	// OAuth providers match redirect_uri exactly. A provider-specific override
+	// lets the dev backend (e.g. 8081) register its own callback without
+	// changing BackendURL for every other feature. The fallback keeps the
+	// original single-BackendURL behaviour byte-for-byte.
+	var override string
+	switch provider {
+	case "google":
+		override = h.cfg.GoogleRedirectURI
+	case "github":
+		override = h.cfg.GitHubRedirectURI
+	}
+	if override != "" {
+		return override
+	}
 	return fmt.Sprintf("%s/api/auth/%s/callback", h.cfg.BackendURL, provider)
 }
 
