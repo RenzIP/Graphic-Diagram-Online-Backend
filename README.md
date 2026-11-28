@@ -24,8 +24,12 @@ Isi database environment dengan connection string Supabase/PostgreSQL:
 
 ```env
 SUPABASE_DATABASE_URL=postgresql://postgres:[PASSWORD]@[HOST]:5432/postgres
-FRONTEND_URL=http://localhost:3000
+FRONTEND_URL=http://localhost:3000,http://localhost:3001
 ```
+
+Untuk development lokal, izinkan kedua port frontend karena keduanya dipakai;
+jika hanya satu yang diizinkan, login/register dari port lain gagal dengan
+`Failed to fetch` akibat CORS.
 
 ## Database
 
