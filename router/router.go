@@ -57,7 +57,7 @@ func Setup(app *fiber.App, cfg *config.Config, h Handlers) {
 	protected.Put("/change-password", h.Auth.ChangePassword)
 	protected.Post("/change-password", h.Auth.ChangePassword)
 
-	adminOnly := protected.Group("/admin", middleware.RequireRole("admin"))
+	adminOnly := protected.Group("/admin", middleware.RequireDBAdmin(middleware.NewDBAdminRoleSource(h.Admin.DB())))
 	adminOnly.Get("/overview", h.Admin.GetOverview)
 	adminOnly.Get("/users", h.Admin.ListUsers)
 	adminOnly.Put("/users/:id/role", h.Admin.UpdateUserRole)
@@ -97,4 +97,3 @@ func Setup(app *fiber.App, cfg *config.Config, h Handlers) {
 		app.Get("/ws/:documentId", ws.HandleWebSocket(h.Hub, h.Validator, h.WSAuthz))
 	}
 }
-

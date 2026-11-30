@@ -28,7 +28,7 @@ func (s *AuthService) GetProfile(ctx context.Context, userID uuid.UUID) (*dto.Au
 		return nil, appErr
 	}
 	if user == nil {
-		return nil, pkg.ErrNotFound.WithMessage("user not found")
+		return nil, pkg.ErrNotFound.WithMessage("akun tidak ditemukan")
 	}
 
 	return userResponse(user), nil
@@ -44,7 +44,7 @@ func (s *AuthService) UpdateProfile(ctx context.Context, userID uuid.UUID, req d
 		return nil, appErr
 	}
 	if user == nil {
-		return nil, pkg.ErrNotFound.WithMessage("user not found")
+		return nil, pkg.ErrNotFound.WithMessage("akun tidak ditemukan")
 	}
 
 	if req.Username != nil {
@@ -56,7 +56,7 @@ func (s *AuthService) UpdateProfile(ctx context.Context, userID uuid.UUID, req d
 				return nil, appErr
 			}
 			if existing != nil {
-				return nil, pkg.ErrConflict.WithMessage("username already taken")
+				return nil, pkg.ErrConflict.WithMessage("Pendaftaran gagal. Periksa kembali data yang Anda masukkan.")
 			}
 			user.Username = &newUsername
 		}
@@ -87,20 +87,20 @@ func (s *AuthService) Register(ctx context.Context, req dto.RegisterReq) (*model
 		return nil, appErr
 	}
 	if existingUser != nil {
-		return nil, pkg.ErrConflict.WithMessage("username or email already registered")
+		return nil, pkg.ErrConflict.WithMessage("Pendaftaran gagal. Periksa kembali data yang Anda masukkan.")
 	}
-	
+
 	existingEmail, appErr := s.userRepo.FindByEmail(ctx, req.Email)
 	if appErr != nil {
 		return nil, appErr
 	}
 	if existingEmail != nil {
-		return nil, pkg.ErrConflict.WithMessage("username or email already registered")
+		return nil, pkg.ErrConflict.WithMessage("Pendaftaran gagal. Periksa kembali data yang Anda masukkan.")
 	}
 
 	passwordHash, err := bcrypt.GenerateFromPassword([]byte(req.Password), bcrypt.DefaultCost)
 	if err != nil {
-		return nil, pkg.ErrInternal.WithMessage("failed to hash password")
+		return nil, pkg.ErrInternal.WithMessage("Gagal mengamankan kata sandi.")
 	}
 
 	hash := string(passwordHash)
@@ -134,13 +134,15 @@ func (s *AuthService) Login(ctx context.Context, req dto.LoginReq) (*model.UserP
 		return nil, appErr
 	}
 	if user == nil {
-		return nil, pkg.ErrNotFound.WithMessage("account_not_found")
+		// Pesan yang sama dengan kata sandi salah agar endpoint login tidak
+		// membocorkan keberadaan akun pengguna lain.
+		return nil, pkg.ErrUnauthorized.WithMessage("identitas atau kata sandi salah")
 	}
 	if user.Password == nil || *user.Password == "" {
-		return nil, pkg.ErrUnauthorized.WithMessage("invalid username/email or password")
+		return nil, pkg.ErrUnauthorized.WithMessage("identitas atau kata sandi salah")
 	}
 	if err := bcrypt.CompareHashAndPassword([]byte(*user.Password), []byte(req.Password)); err != nil {
-		return nil, pkg.ErrUnauthorized.WithMessage("invalid username/email or password")
+		return nil, pkg.ErrUnauthorized.WithMessage("identitas atau kata sandi salah")
 	}
 
 	return user, nil
@@ -156,18 +158,18 @@ func (s *AuthService) ChangePassword(ctx context.Context, userID uuid.UUID, req 
 		return appErr
 	}
 	if user == nil {
-		return pkg.ErrNotFound.WithMessage("user not found")
+		return pkg.ErrNotFound.WithMessage("akun tidak ditemukan")
 	}
 	if user.Password == nil || *user.Password == "" {
-		return pkg.ErrBadRequest.WithMessage("password login is not available for this account")
+		return pkg.ErrBadRequest.WithMessage("Akun ini tidak memakai kata sandi lokal.")
 	}
 	if err := bcrypt.CompareHashAndPassword([]byte(*user.Password), []byte(req.CurrentPassword)); err != nil {
-		return pkg.ErrUnauthorized.WithMessage("current password is invalid")
+		return pkg.ErrUnauthorized.WithMessage("Kata sandi saat ini tidak benar.")
 	}
 
 	passwordHash, err := bcrypt.GenerateFromPassword([]byte(req.NewPassword), bcrypt.DefaultCost)
 	if err != nil {
-		return pkg.ErrInternal.WithMessage("failed to hash password")
+		return pkg.ErrInternal.WithMessage("Gagal mengamankan kata sandi.")
 	}
 
 	return s.userRepo.UpdatePassword(ctx, userID, string(passwordHash))
@@ -218,7 +220,7 @@ func (s *AuthService) UpsertProfile(ctx context.Context, userID uuid.UUID, email
 	} else {
 		// Existing user: preserve their edited username and full name
 		userToUpsert = existing
-		
+
 		// ALWAYS sync email if it was missing
 		if email != "" && (userToUpsert.Email == nil || *userToUpsert.Email == "") {
 			userToUpsert.Email = &email
