@@ -136,6 +136,11 @@ Catatan: migrasi sengaja tidak dimasukkan sebagai `preDeployCommand` karena fitu
 >
 > `go mod tidy` bersifat **wajib**, bukan opsional: tanpa itu, `functions-framework-go` tetap tercatat sebagai direct dependency di `go.mod` dan dapat membuat gate `go mod tidy --check`/`go mod verify` di CI gagal. Jika Anda lebih suka tidak menghapus file GCF, biarkan saja — keduanya sudah diberi build tag `//go:build ignore` sehingga tidak ikut dikompilasi. Tapi menghapus lebih bersih.
 
+## Dokumentasi
+
+- `docs/BACKEND-CHANGES.md` — catatan perubahan backend per fase (B0-B6): peta rute, skema, protokol WS, rencana dan rollback.
+- `docs/swagger.yaml` / `docs/swagger.json` — spesifikasi API (Swagger).
+
 ## API
 
 | Method | Endpoint | Deskripsi |
