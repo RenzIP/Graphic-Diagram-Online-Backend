@@ -56,7 +56,7 @@ func New() (*Instance, error) {
 	// AutoMigrate models. The opt-out is only for E2E processes whose
 	// development database is already migrated; the default is unchanged.
 	if shouldAutoMigrate() {
-		if err := database.AutoMigrate(&model.DocumentVersion{}); err != nil {
+		if err := database.AutoMigrate(&model.DocumentVersion{}, &model.DocumentComment{}); err != nil {
 			return nil, fmt.Errorf("automigrate: %w", err)
 		}
 	}
@@ -96,12 +96,14 @@ func New() (*Instance, error) {
 	wsRepo := repository.NewWorkspaceRepo(database)
 	projRepo := repository.NewProjectRepo(database)
 	docRepo := repository.NewDocumentRepo(database)
+	commentRepo := repository.NewCommentRepo(database)
 
 	// --- Service layer ---
 	authSvc := service.NewAuthService(userRepo)
 	wsSvc := service.NewWorkspaceService(wsRepo, userRepo)
 	projSvc := service.NewProjectService(projRepo, wsSvc)
 	docSvc := service.NewDocumentService(docRepo, projRepo, wsSvc)
+	commentSvc := service.NewCommentService(commentRepo, docRepo, wsSvc)
 
 	// --- Handler layer ---
 	handlers := router.Handlers{
@@ -110,6 +112,7 @@ func New() (*Instance, error) {
 		Workspace: handler.NewWorkspaceHandler(wsSvc),
 		Project:   handler.NewProjectHandler(projSvc),
 		Document:  handler.NewDocumentHandler(docSvc),
+		Comment:   handler.NewCommentHandler(commentSvc, hub),
 		Admin:     handler.NewAdminHandler(database),
 		Hub:       hub,
 		Validator: validator,

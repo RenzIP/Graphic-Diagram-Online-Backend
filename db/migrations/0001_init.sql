@@ -131,3 +131,23 @@ CREATE TABLE public.document_versions (
 );
 
 CREATE INDEX idx_document_versions_document_id ON document_versions(document_id);
+
+-- ==========================
+-- DOCUMENT COMMENTS (discussion room: general chat + node-anchored threads)
+-- ==========================
+CREATE TABLE IF NOT EXISTS public.document_comments (
+    id uuid PRIMARY KEY,
+    document_id uuid NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
+    parent_id uuid REFERENCES document_comments(id) ON DELETE CASCADE,
+    node_id text,
+    author_id uuid NOT NULL REFERENCES user_profiles(id) ON DELETE CASCADE,
+    body text NOT NULL,
+    mentions jsonb NOT NULL DEFAULT '[]'::jsonb,
+    resolved boolean NOT NULL DEFAULT false,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    updated_at timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS idx_document_comments_document_id ON document_comments(document_id);
+CREATE INDEX IF NOT EXISTS idx_document_comments_parent_id ON document_comments(parent_id);
+CREATE INDEX IF NOT EXISTS idx_document_comments_author_id ON document_comments(author_id);
