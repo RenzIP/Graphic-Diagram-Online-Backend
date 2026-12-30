@@ -71,7 +71,36 @@ jobs:
       - name: Setup gcloud CLI
         uses: google-github-actions/setup-gcloud@v2
 
+      # Cloud Functions Gen 2 (Cloud Run + Cloud Build + Artifact Registry) menolak
+      # deploy dengan 403 jika project belum punya billing account. Cek lebih awal
+      # supaya pesan errornya jelas dan CI tidak merah hanya karena billing belum aktif.
+      - name: Preflight — cek billing project
+        id: preflight
+        run: |
+          PROJECT_ID="${{ secrets.GCP_PROJECT_ID }}"
+          BILLING_ENABLED=$(gcloud billing projects describe "$PROJECT_ID" \
+            --format="value(billingEnabled)" 2>/dev/null || echo "unknown")
+          echo "Billing enabled untuk project $PROJECT_ID: $BILLING_ENABLED"
+          if [ "$BILLING_ENABLED" != "True" ] && [ "$BILLING_ENABLED" != "true" ]; then
+            echo "::warning::Deploy Cloud Functions dilewati: billing belum aktif untuk project $PROJECT_ID. Aktifkan di https://console.developers.google.com/billing/enable?project=$PROJECT_ID lalu jalankan ulang workflow ini."
+            echo "skip_deploy=true" >> "$GITHUB_OUTPUT"
+            {
+              echo "### ⚠️ Deploy Cloud Functions dilewati — billing belum aktif"
+              echo ""
+              echo "Project \`$PROJECT_ID\` belum memiliki billing account, sehingga Cloud Functions Gen 2"
+              echo "(Cloud Build / Artifact Registry / Cloud Run) menolak deploy dengan error 403."
+              echo ""
+              echo "Aktifkan billing di: https://console.developers.google.com/billing/enable?project=$PROJECT_ID"
+              echo "Setelah aktif, jalankan ulang workflow ini (Actions → Run workflow)."
+              echo ""
+              echo "Backend tetap bisa di-deploy gratis lewat Render (\`render.yaml\`, auto-deploy saat push ke main)."
+            } >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "skip_deploy=false" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Deploy to Cloud Functions
+        if: steps.preflight.outputs.skip_deploy != 'true'
         run: |
           gcloud functions deploy "${{ env.FUNCTION_NAME }}" \
             --entry-point=Handle \
@@ -104,6 +133,7 @@ jobs:
           GITHUB_REDIRECT_URI=${{ secrets.GITHUB_REDIRECT_URI }}"
 
       - name: Show deployed URL
+        if: steps.preflight.outputs.skip_deploy != 'true'
         run: |
           URL=$(gcloud functions describe "${{ env.FUNCTION_NAME }}" \
             --gen2 \

@@ -77,7 +77,29 @@ jobs:
       - name: Setup gcloud CLI
         uses: google-github-actions/setup-gcloud@v2
 
+      # Cloud Run juga menolak deploy dengan 403 jika billing project belum aktif.
+      - name: Preflight — cek billing project
+        id: preflight
+        run: |
+          PROJECT_ID="${{ secrets.GCP_PROJECT_ID }}"
+          BILLING_ENABLED=$(gcloud billing projects describe "$PROJECT_ID" \
+            --format="value(billingEnabled)" 2>/dev/null || echo "unknown")
+          echo "Billing enabled untuk project $PROJECT_ID: $BILLING_ENABLED"
+          if [ "$BILLING_ENABLED" != "True" ] && [ "$BILLING_ENABLED" != "true" ]; then
+            echo "::warning::Deploy WebSocket ke Cloud Run dilewati: billing belum aktif untuk project $PROJECT_ID. Aktifkan di https://console.developers.google.com/billing/enable?project=$PROJECT_ID lalu jalankan ulang workflow ini."
+            echo "skip_deploy=true" >> "$GITHUB_OUTPUT"
+            {
+              echo "### ⚠️ Deploy WebSocket (Cloud Run) dilewati — billing belum aktif"
+              echo ""
+              echo "Project \`$PROJECT_ID\` belum memiliki billing account, sehingga Cloud Run menolak deploy."
+              echo "Aktifkan billing di: https://console.developers.google.com/billing/enable?project=$PROJECT_ID"
+            } >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "skip_deploy=false" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Build & push image (Docker on runner)
+        if: steps.preflight.outputs.skip_deploy != 'true'
         run: |
           # Build and push directly from the runner instead of Cloud Build.
           # Cloud Build's log streaming requires Viewer/Owner on the project and
@@ -90,6 +112,7 @@ jobs:
           docker push "$IMAGE"
 
       - name: Deploy to Cloud Run
+        if: steps.preflight.outputs.skip_deploy != 'true'
         run: |
           gcloud run deploy "${{ env.SERVICE_NAME }}" \
             --image="${{ env.IMAGE }}" \
@@ -115,6 +138,7 @@ jobs:
           REDIS_URL=${{ secrets.REDIS_URL }}"
 
       - name: Show deployed URL
+        if: steps.preflight.outputs.skip_deploy != 'true'
         run: |
           URL=$(gcloud run services describe "${{ env.SERVICE_NAME }}" \
             --region="${{ env.REGION }}" \
