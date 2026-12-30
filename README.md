@@ -136,38 +136,11 @@ Catatan: migrasi sengaja tidak dimasukkan sebagai `preDeployCommand` karena fitu
 >
 > `go mod tidy` bersifat **wajib**, bukan opsional: tanpa itu, `functions-framework-go` tetap tercatat sebagai direct dependency di `go.mod` dan dapat membuat gate `go mod tidy --check`/`go mod verify` di CI gagal. Jika Anda lebih suka tidak menghapus file GCF, biarkan saja — keduanya sudah diberi build tag `//go:build ignore` sehingga tidak ikut dikompilasi. Tapi menghapus lebih bersih.
 
-## Deploy ke Google Cloud Functions / Cloud Run (butuh billing)
+## Deploy (tanpa Google Cloud)
 
-Dua workflow berikut men-deploy ke GCP:
-
-- `.github/workflows/deploy-gcf.yml` — REST API ke Cloud Functions Gen 2 (`gradiol-api`)
-- `.github/workflows/deploy-cloudrun-ws.yml` — WebSocket ke Cloud Run (`gradiol-ws`)
-
-Keduanya **mewajibkan billing account aktif** pada project GCP (`GCP_PROJECT_ID`).
-Jika billing belum aktif, GCP mengembalikan error berikut saat deploy:
-
-```text
-ERROR: (gcloud.functions.deploy) ResponseError: status=[403], ...
-Read access to project '...' was denied: please check billing account associated and retry
-# atau
-This API method requires billing to be enabled. Please enable billing on project #<nomor-project> ...
-```
-
-Ini bukan bug kode — build dan test tetap lulus. Yang perlu dilakukan (hanya bisa
-dilakukan oleh pemilik project GCP):
-
-1. Buka `https://console.developers.google.com/billing/enable?project=<PROJECT_ID>` lalu
-   tautkan billing account.
-2. Tunggu beberapa menit agar perubahan terpropagasi.
-3. Jalankan ulang workflow lewat tab **Actions → Run workflow** (atau push commit baru).
-
-Workflow sudah dilengkapi langkah **Preflight — cek billing project**: jika billing
-belum aktif, langkah deploy dilewati dengan peringatan yang jelas (CI hijau + ringkasan
-di halaman run) alih-alih gagal di tengah deploy. Deploy otomatis akan berjalan lagi
-begitu billing aktif.
-
-> Tanpa billing, gunakan jalur **Render** di atas (gratis, `render.yaml`, auto-deploy
-> saat push ke `main`) untuk REST API.
+Deployment production memakai **Render** (`render.yaml`, auto-deploy saat push ke `main`).
+Workflow deploy ke Google Cloud Functions dan Cloud Run sudah dihapus karena project
+GCP tidak memiliki billing aktif; tidak ada lagi deploy ke GCP dari repo ini.
 
 ## API
 
