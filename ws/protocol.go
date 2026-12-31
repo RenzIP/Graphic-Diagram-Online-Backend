@@ -31,6 +31,13 @@ const (
 	TypeEdgeDeleted  = "edge_deleted"
 	TypeCursorUpdate = "cursor_update"
 	TypeError        = "error"
+
+	// Server → Client: document discussion room (comments/chat).
+	// Comments are persisted through the REST endpoints and fanned out here
+	// so open editors update in realtime without polling.
+	TypeCommentAdded   = "comment_added"
+	TypeCommentUpdated = "comment_updated"
+	TypeCommentDeleted = "comment_deleted"
 )
 
 // isMutation reports whether a client→server message type modifies document
@@ -71,6 +78,10 @@ type Message struct {
 
 	// whole-document replace (import / version restore)
 	State map[string]interface{} `json:"state,omitempty"`
+
+	// comment broadcasts (comment_added / comment_updated / comment_deleted)
+	Comment   map[string]interface{} `json:"comment,omitempty"`
+	CommentID string                 `json:"comment_id,omitempty"`
 
 	// B5: full node order (content.nodes array positions). Additive; legacy
 	// update/delete messages keep their existing payloads.

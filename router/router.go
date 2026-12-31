@@ -17,6 +17,7 @@ type Handlers struct {
 	Workspace *handler.WorkspaceHandler
 	Project   *handler.ProjectHandler
 	Document  *handler.DocumentHandler
+	Comment   *handler.CommentHandler
 	Admin     *handler.AdminHandler
 	Hub       *ws.Hub          // WebSocket collaboration hub
 	Validator *ws.JWTValidator // JWT validator for WebSocket auth
@@ -90,6 +91,15 @@ func Setup(app *fiber.App, cfg *config.Config, h Handlers) {
 	protected.Delete("/documents/:id", h.Document.Delete)
 	protected.Get("/documents/:id/versions", h.Document.ListVersions)
 	protected.Post("/documents/:id/versions/:version/restore", h.Document.RestoreVersion)
+
+	// --- Document discussion room (comments/chat, realtime via WS hub) ---
+	if h.Comment != nil {
+		protected.Get("/documents/:id/comments", h.Comment.List)
+		protected.Get("/documents/:id/comments/members", h.Comment.Members)
+		protected.Post("/documents/:id/comments", h.Comment.Create)
+		protected.Put("/comments/:id", h.Comment.Update)
+		protected.Delete("/comments/:id", h.Comment.Delete)
+	}
 
 	// --- WebSocket endpoint for realtime collaboration ---
 	if h.Hub != nil && h.Validator != nil {

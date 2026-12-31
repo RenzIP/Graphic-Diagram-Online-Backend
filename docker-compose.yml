@@ -34,6 +34,10 @@ services:
       - .env
     environment:
       PORT: "8080"
+      # Point the app at the bundled local Postgres so `docker compose up`
+      # is self-contained and does not depend on remote Supabase credentials
+      # in .env.
+      SUPABASE_DATABASE_URL: postgres://${POSTGRES_USER:-gradiol}:${POSTGRES_PASSWORD:-gradiol_dev_password}@db:5432/${POSTGRES_DB:-gradiol}?sslmode=disable
       REDIS_URL: redis://redis:6379
     depends_on:
       db:
@@ -49,6 +53,7 @@ services:
       - "127.0.0.1:${PORT:-8080}:8080"
     environment:
       PORT: "8080"
+      SUPABASE_DATABASE_URL: postgres://${POSTGRES_USER:-gradiol}:${POSTGRES_PASSWORD:-gradiol_dev_password}@db:5432/${POSTGRES_DB:-gradiol}?sslmode=disable
       REDIS_URL: redis://redis:6379
     depends_on:
       migrate:

@@ -1,6 +1,7 @@
 package ws
 
 import (
+	"encoding/json"
 	"sync"
 
 	"github.com/fasthttp/websocket"
@@ -130,6 +131,24 @@ func (h *Hub) GetOrCreateRoom(roomID string) *Room {
 	room := NewRoom(roomID)
 	h.rooms[roomID] = room
 	return room
+}
+
+// BroadcastToRoom fans a message out to every client currently connected to
+// roomID. REST handlers use it to push realtime events (e.g. new comments)
+// after persisting them. Returns false when the room has no live listeners.
+func (h *Hub) BroadcastToRoom(roomID string, msg Message, excludeClientID string) bool {
+	h.mu.RLock()
+	room, ok := h.rooms[roomID]
+	h.mu.RUnlock()
+	if !ok {
+		return false
+	}
+	data, err := json.Marshal(msg)
+	if err != nil {
+		return false
+	}
+	room.Broadcast(data, excludeClientID)
+	return true
 }
 
 func (h *Hub) RemoveRoomIfEmpty(roomID string) {

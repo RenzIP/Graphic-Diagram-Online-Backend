@@ -141,6 +141,12 @@ Catatan: migrasi sengaja tidak dimasukkan sebagai `preDeployCommand` karena fitu
 - `docs/BACKEND-CHANGES.md` — catatan perubahan backend per fase (B0-B6): peta rute, skema, protokol WS, rencana dan rollback.
 - `docs/swagger.yaml` / `docs/swagger.json` — spesifikasi API (Swagger).
 
+## Deploy (tanpa Google Cloud)
+
+Deployment production memakai **Render** (`render.yaml`, auto-deploy saat push ke `main`).
+Workflow deploy ke Google Cloud Functions dan Cloud Run sudah dihapus karena project
+GCP tidak memiliki billing aktif; tidak ada lagi deploy ke GCP dari repo ini.
+
 ## API
 
 | Method | Endpoint | Deskripsi |
