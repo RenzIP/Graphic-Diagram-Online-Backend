@@ -7,13 +7,27 @@ func WriteSuccess(c *fiber.Ctx, status int, data any) error {
 	return c.Status(status).JSON(data)
 }
 
+// detailsAllowed returns true only for client-safe structured details. Internal
+// errors (5xx) and auth/not-found responses never expose details.
+func detailsAllowed(status int) bool {
+	switch status {
+	case 400, 409, 422:
+		return true
+	default:
+		return false
+	}
+}
+
 // WriteError sends a standardized error JSON response.
 func WriteError(c *fiber.Ctx, err *AppError) error {
-	return c.Status(err.HTTPStatus).JSON(fiber.Map{
+	payload := fiber.Map{
 		"code":    err.Code,
 		"message": err.Message,
-		"details": err.Details,
-	})
+	}
+	if err.Details != nil && detailsAllowed(err.HTTPStatus) {
+		payload["details"] = err.Details
+	}
+	return c.Status(err.HTTPStatus).JSON(payload)
 }
 
 // WritePaginated sends a paginated JSON response matching the API contract:

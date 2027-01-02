@@ -39,7 +39,7 @@ func (r *DocumentRepo) FindByProject(ctx context.Context, projectID uuid.UUID, l
 
 	var total int64
 	if err := query.Count(&total).Error; err != nil {
-		return nil, 0, pkg.ErrInternal.WithMessage("failed to list documents").WithDetails(err.Error())
+		return nil, 0, pkg.ErrInternal.WithMessage("failed to list documents").WithCause(err)
 	}
 
 	var docs []model.Document
@@ -49,7 +49,7 @@ func (r *DocumentRepo) FindByProject(ctx context.Context, projectID uuid.UUID, l
 		Offset(offset).
 		Find(&docs).Error
 	if err != nil {
-		return nil, 0, pkg.ErrInternal.WithMessage("failed to list documents").WithDetails(err.Error())
+		return nil, 0, pkg.ErrInternal.WithMessage("failed to list documents").WithCause(err)
 	}
 
 	return docs, int(total), nil
@@ -66,14 +66,14 @@ func (r *DocumentRepo) FindByID(ctx context.Context, id uuid.UUID) (*model.Docum
 
 func (r *DocumentRepo) Insert(ctx context.Context, doc *model.Document) *pkg.AppError {
 	if err := r.db.WithContext(ctx).Create(doc).Error; err != nil {
-		return pkg.ErrInternal.WithMessage("failed to create document").WithDetails(err.Error())
+		return pkg.ErrInternal.WithMessage("failed to create document").WithCause(err)
 	}
 	return nil
 }
 
 func (r *DocumentRepo) Update(ctx context.Context, doc *model.Document) *pkg.AppError {
 	if err := r.db.WithContext(ctx).Save(doc).Error; err != nil {
-		return pkg.ErrInternal.WithMessage("failed to update document").WithDetails(err.Error())
+		return pkg.ErrInternal.WithMessage("failed to update document").WithCause(err)
 	}
 	return nil
 }
@@ -96,7 +96,7 @@ func (r *DocumentRepo) UpdateIfVersion(ctx context.Context, doc *model.Document,
 			"updated_at":   doc.UpdatedAt,
 		})
 	if result.Error != nil {
-		return false, pkg.ErrInternal.WithMessage("failed to update document").WithDetails(result.Error.Error())
+		return false, pkg.ErrInternal.WithMessage("failed to update document").WithCause(result.Error)
 	}
 	return result.RowsAffected > 0, nil
 }
@@ -104,11 +104,11 @@ func (r *DocumentRepo) UpdateIfVersion(ctx context.Context, doc *model.Document,
 func (r *DocumentRepo) Delete(ctx context.Context, id uuid.UUID) *pkg.AppError {
 	// Delete all historical versions first to avoid orphaned data (Cascade Delete)
 	if err := r.db.WithContext(ctx).Delete(&model.DocumentVersion{}, "document_id = ?", id).Error; err != nil {
-		return pkg.ErrInternal.WithMessage("failed to delete document versions").WithDetails(err.Error())
+		return pkg.ErrInternal.WithMessage("failed to delete document versions").WithCause(err)
 	}
 
 	if err := r.db.WithContext(ctx).Delete(&model.Document{}, "id = ?", id).Error; err != nil {
-		return pkg.ErrInternal.WithMessage("failed to delete document").WithDetails(err.Error())
+		return pkg.ErrInternal.WithMessage("failed to delete document").WithCause(err)
 	}
 	return nil
 }
@@ -127,7 +127,7 @@ func (r *DocumentRepo) FindRecent(ctx context.Context, userID uuid.UUID, limit i
 		limit ?
 	`, userID, limit).Scan(&recent).Error
 	if err != nil {
-		return nil, pkg.ErrInternal.WithMessage("failed to fetch recent documents").WithDetails(err.Error())
+		return nil, pkg.ErrInternal.WithMessage("failed to fetch recent documents").WithCause(err)
 	}
 	return recent, nil
 }
@@ -145,7 +145,7 @@ type RecentDocumentRow struct {
 
 func (r *DocumentRepo) CreateVersion(ctx context.Context, version *model.DocumentVersion) *pkg.AppError {
 	if err := r.db.WithContext(ctx).Create(version).Error; err != nil {
-		return pkg.ErrInternal.WithMessage("failed to create document version").WithDetails(err.Error())
+		return pkg.ErrInternal.WithMessage("failed to create document version").WithCause(err)
 	}
 	return nil
 }
@@ -157,7 +157,7 @@ func (r *DocumentRepo) ListVersions(ctx context.Context, documentID uuid.UUID) (
 		Order("version desc").
 		Find(&versions).Error
 	if err != nil {
-		return nil, pkg.ErrInternal.WithMessage("failed to fetch document versions").WithDetails(err.Error())
+		return nil, pkg.ErrInternal.WithMessage("failed to fetch document versions").WithCause(err)
 	}
 	return versions, nil
 }
@@ -169,7 +169,7 @@ func (r *DocumentRepo) GetVersion(ctx context.Context, documentID uuid.UUID, ver
 		if err == gorm.ErrRecordNotFound {
 			return nil, pkg.ErrNotFound.WithMessage("document version not found")
 		}
-		return nil, pkg.ErrInternal.WithMessage("failed to fetch document version").WithDetails(err.Error())
+		return nil, pkg.ErrInternal.WithMessage("failed to fetch document version").WithCause(err)
 	}
 	return docVer, nil
 }
@@ -184,7 +184,7 @@ func (r *DocumentRepo) GetLatestVersion(ctx context.Context, documentID uuid.UUI
 		if err == gorm.ErrRecordNotFound {
 			return nil, nil // Not found is acceptable, means no version exists yet
 		}
-		return nil, pkg.ErrInternal.WithMessage("failed to fetch latest document version").WithDetails(err.Error())
+		return nil, pkg.ErrInternal.WithMessage("failed to fetch latest document version").WithCause(err)
 	}
 	return docVer, nil
 }

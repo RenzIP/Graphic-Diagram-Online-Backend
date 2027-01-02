@@ -15,5 +15,5 @@ func handleGormError(err error, entityName string) *pkg.AppError {
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return pkg.ErrNotFound.WithMessage(entityName + " not found")
 	}
-	return pkg.ErrInternal.WithMessage("database error").WithDetails(err.Error())
+	return pkg.ErrInternal.WithMessage("database error").WithCause(err)
 }

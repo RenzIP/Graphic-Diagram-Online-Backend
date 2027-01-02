@@ -54,7 +54,7 @@ func (r *CommentRepo) ListByDocument(ctx context.Context, documentID uuid.UUID) 
 		Raw(commentSelect+` where c.document_id = ? order by c.created_at asc, c.id asc`, documentID).
 		Scan(&rows).Error
 	if err != nil {
-		return nil, pkg.ErrInternal.WithMessage("failed to list comments").WithDetails(err.Error())
+		return nil, pkg.ErrInternal.WithMessage("failed to list comments").WithCause(err)
 	}
 	return rows, nil
 }
@@ -63,7 +63,7 @@ func (r *CommentRepo) FindRowByID(ctx context.Context, id uuid.UUID) (*CommentRo
 	row := new(CommentRow)
 	err := r.db.WithContext(ctx).Raw(commentSelect+` where c.id = ?`, id).Scan(row).Error
 	if err != nil {
-		return nil, pkg.ErrInternal.WithMessage("failed to fetch comment").WithDetails(err.Error())
+		return nil, pkg.ErrInternal.WithMessage("failed to fetch comment").WithCause(err)
 	}
 	if row.ID == uuid.Nil {
 		return nil, pkg.ErrNotFound.WithMessage("comment not found")
@@ -78,21 +78,21 @@ func (r *CommentRepo) FindByID(ctx context.Context, id uuid.UUID) (*model.Docume
 		if errors.Is(err, gorm.ErrRecordNotFound) || errors.Is(err, sql.ErrNoRows) {
 			return nil, pkg.ErrNotFound.WithMessage("comment not found")
 		}
-		return nil, pkg.ErrInternal.WithMessage("failed to fetch comment").WithDetails(err.Error())
+		return nil, pkg.ErrInternal.WithMessage("failed to fetch comment").WithCause(err)
 	}
 	return c, nil
 }
 
 func (r *CommentRepo) Create(ctx context.Context, c *model.DocumentComment) *pkg.AppError {
 	if err := r.db.WithContext(ctx).Create(c).Error; err != nil {
-		return pkg.ErrInternal.WithMessage("failed to create comment").WithDetails(err.Error())
+		return pkg.ErrInternal.WithMessage("failed to create comment").WithCause(err)
 	}
 	return nil
 }
 
 func (r *CommentRepo) Save(ctx context.Context, c *model.DocumentComment) *pkg.AppError {
 	if err := r.db.WithContext(ctx).Save(c).Error; err != nil {
-		return pkg.ErrInternal.WithMessage("failed to update comment").WithDetails(err.Error())
+		return pkg.ErrInternal.WithMessage("failed to update comment").WithCause(err)
 	}
 	return nil
 }
@@ -102,7 +102,7 @@ func (r *CommentRepo) Delete(ctx context.Context, id uuid.UUID) *pkg.AppError {
 	if err := r.db.WithContext(ctx).
 		Where("id = ? OR parent_id = ?", id, id).
 		Delete(&model.DocumentComment{}).Error; err != nil {
-		return pkg.ErrInternal.WithMessage("failed to delete comment").WithDetails(err.Error())
+		return pkg.ErrInternal.WithMessage("failed to delete comment").WithCause(err)
 	}
 	return nil
 }

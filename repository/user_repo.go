@@ -81,7 +81,7 @@ func (r *UserRepo) Create(ctx context.Context, user *model.UserProfile) *pkg.App
 		if isDuplicateError(err) {
 			return pkg.ErrConflict.WithMessage("username already registered")
 		}
-		return pkg.ErrInternal.WithMessage("failed to create user: " + err.Error())
+		return pkg.ErrInternal.WithMessage("failed to create user").WithCause(err)
 	}
 
 	return nil

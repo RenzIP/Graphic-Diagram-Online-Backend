@@ -50,7 +50,7 @@ func (h *AuthHandler) Register(c *fiber.Ctx) error {
 
 	resp, err := h.buildAuthSession(user)
 	if err != nil {
-		return handleError(c, pkg.ErrInternal.WithMessage("failed to sign auth token").WithDetails(err.Error()))
+		return handleError(c, pkg.ErrInternal.WithMessage("failed to sign auth token").WithCause(err))
 	}
 
 	return pkg.WriteSuccess(c, fiber.StatusCreated, resp)
@@ -81,7 +81,7 @@ func (h *AuthHandler) Login(c *fiber.Ctx) error {
 
 	resp, err := h.buildAuthSession(user)
 	if err != nil {
-		return handleError(c, pkg.ErrInternal.WithMessage("failed to sign auth token").WithDetails(err.Error()))
+		return handleError(c, pkg.ErrInternal.WithMessage("failed to sign auth token").WithCause(err))
 	}
 
 	return pkg.WriteSuccess(c, fiber.StatusOK, resp)
@@ -146,7 +146,7 @@ func (h *AuthHandler) UpdateProfile(c *fiber.Ctx) error {
 
 func (h *AuthHandler) GoogleLogin(c *fiber.Ctx) error {
 	redirectURI := h.oauthRedirectURI("google")
-	
+
 	// Generate CSRF state parameter
 	state := uuid.New().String()
 	c.Cookie(&fiber.Cookie{
@@ -157,7 +157,7 @@ func (h *AuthHandler) GoogleLogin(c *fiber.Ctx) error {
 		SameSite: "Lax",
 		MaxAge:   600, // 10 minutes
 	})
-	
+
 	url := fmt.Sprintf(
 		"https://accounts.google.com/o/oauth2/v2/auth?client_id=%s&redirect_uri=%s&response_type=code&scope=openid%%20email%%20profile&access_type=offline&prompt=consent&state=%s",
 		h.cfg.GoogleClientID,
@@ -169,7 +169,7 @@ func (h *AuthHandler) GoogleLogin(c *fiber.Ctx) error {
 
 func (h *AuthHandler) GoogleCallback(c *fiber.Ctx) error {
 	log.Println("[Auth] GoogleCallback handler entered")
-	
+
 	// Verify CSRF state parameter
 	state := c.Query("state")
 	cookieState := c.Cookies("oauth_state")
@@ -185,7 +185,7 @@ func (h *AuthHandler) GoogleCallback(c *fiber.Ctx) error {
 		HTTPOnly: true,
 		MaxAge:   -1,
 	})
-	
+
 	code := c.Query("code")
 	if code == "" {
 		log.Println("[Auth] Google callback error: missing authorization code")
@@ -213,7 +213,7 @@ func (h *AuthHandler) GoogleCallback(c *fiber.Ctx) error {
 
 func (h *AuthHandler) GitHubLogin(c *fiber.Ctx) error {
 	redirectURI := h.oauthRedirectURI("github")
-	
+
 	// Generate CSRF state parameter
 	state := uuid.New().String()
 	c.Cookie(&fiber.Cookie{
@@ -224,7 +224,7 @@ func (h *AuthHandler) GitHubLogin(c *fiber.Ctx) error {
 		SameSite: "Lax",
 		MaxAge:   600, // 10 minutes
 	})
-	
+
 	url := fmt.Sprintf(
 		"https://github.com/login/oauth/authorize?client_id=%s&redirect_uri=%s&scope=user:email&state=%s",
 		h.cfg.GitHubClientID,
@@ -250,7 +250,7 @@ func (h *AuthHandler) GitHubCallback(c *fiber.Ctx) error {
 		HTTPOnly: true,
 		MaxAge:   -1,
 	})
-	
+
 	code := c.Query("code")
 	if code == "" {
 		return c.Redirect(h.cfg.FrontendURL+"/login?error=missing_code", fiber.StatusTemporaryRedirect)

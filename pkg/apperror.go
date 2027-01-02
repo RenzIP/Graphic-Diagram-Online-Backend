@@ -9,6 +9,9 @@ type AppError struct {
 	Message    string `json:"message"`
 	Details    any    `json:"details,omitempty"`
 	HTTPStatus int    `json:"-"`
+	// Cause menyimpan pesan kesalahan internal untuk log server saja.
+	// Tidak pernah diserialisasi ke respons klien.
+	Cause string `json:"-"`
 }
 
 func (e *AppError) Error() string {
@@ -21,6 +24,7 @@ func (e *AppError) WithMessage(msg string) *AppError {
 		Code:       e.Code,
 		Message:    msg,
 		HTTPStatus: e.HTTPStatus,
+		Cause:      e.Cause,
 	}
 }
 
@@ -31,7 +35,18 @@ func (e *AppError) WithDetails(details any) *AppError {
 		Message:    e.Message,
 		Details:    details,
 		HTTPStatus: e.HTTPStatus,
+		Cause:      e.Cause,
 	}
+}
+
+// WithCause attaches an internal cause for server-side logging. The cause is
+// never included in HTTP responses.
+func (e *AppError) WithCause(err error) *AppError {
+	copyErr := *e
+	if err != nil {
+		copyErr.Cause = err.Error()
+	}
+	return &copyErr
 }
 
 // Pre-defined errors matching API contract from docs/spec/03-api-contract.json

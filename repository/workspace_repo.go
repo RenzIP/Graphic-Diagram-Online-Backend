@@ -28,7 +28,7 @@ func (r *WorkspaceRepo) FindByMember(ctx context.Context, userID uuid.UUID, limi
 
 	var total int64
 	if err := db.Count(&total).Error; err != nil {
-		return nil, 0, pkg.ErrInternal.WithMessage("failed to count workspaces").WithDetails(err.Error())
+		return nil, 0, pkg.ErrInternal.WithMessage("failed to count workspaces").WithCause(err)
 	}
 
 	var workspaces []model.Workspace
@@ -39,7 +39,7 @@ func (r *WorkspaceRepo) FindByMember(ctx context.Context, userID uuid.UUID, limi
 		Offset(offset).
 		Scan(&workspaces).Error
 	if err != nil {
-		return nil, 0, pkg.ErrInternal.WithMessage("failed to list workspaces").WithDetails(err.Error())
+		return nil, 0, pkg.ErrInternal.WithMessage("failed to list workspaces").WithCause(err)
 	}
 
 	return workspaces, int(total), nil
@@ -65,28 +65,28 @@ func (r *WorkspaceRepo) FindBySlug(ctx context.Context, slug string) (*model.Wor
 
 func (r *WorkspaceRepo) Insert(ctx context.Context, ws *model.Workspace) *pkg.AppError {
 	if err := r.db.WithContext(ctx).Create(ws).Error; err != nil {
-		return pkg.ErrInternal.WithMessage("failed to create workspace").WithDetails(err.Error())
+		return pkg.ErrInternal.WithMessage("failed to create workspace").WithCause(err)
 	}
 	return nil
 }
 
 func (r *WorkspaceRepo) Update(ctx context.Context, ws *model.Workspace) *pkg.AppError {
 	if err := r.db.WithContext(ctx).Save(ws).Error; err != nil {
-		return pkg.ErrInternal.WithMessage("failed to update workspace").WithDetails(err.Error())
+		return pkg.ErrInternal.WithMessage("failed to update workspace").WithCause(err)
 	}
 	return nil
 }
 
 func (r *WorkspaceRepo) Delete(ctx context.Context, id uuid.UUID) *pkg.AppError {
 	if err := r.db.WithContext(ctx).Delete(&model.Workspace{}, "id = ?", id).Error; err != nil {
-		return pkg.ErrInternal.WithMessage("failed to delete workspace").WithDetails(err.Error())
+		return pkg.ErrInternal.WithMessage("failed to delete workspace").WithCause(err)
 	}
 	return nil
 }
 
 func (r *WorkspaceRepo) InsertMember(ctx context.Context, m *model.WorkspaceMember) *pkg.AppError {
 	if err := r.db.WithContext(ctx).Create(m).Error; err != nil {
-		return pkg.ErrInternal.WithMessage("failed to add workspace member").WithDetails(err.Error())
+		return pkg.ErrInternal.WithMessage("failed to add workspace member").WithCause(err)
 	}
 	return nil
 }
@@ -100,7 +100,7 @@ func (r *WorkspaceRepo) GetMemberRole(ctx context.Context, workspaceID, userID u
 		return "", nil
 	}
 	if err != nil {
-		return "", pkg.ErrInternal.WithMessage("failed to fetch membership").WithDetails(err.Error())
+		return "", pkg.ErrInternal.WithMessage("failed to fetch membership").WithCause(err)
 	}
 	return member.Role, nil
 }
@@ -112,7 +112,7 @@ func (r *WorkspaceRepo) CountMembers(ctx context.Context, workspaceID uuid.UUID)
 		Where("workspace_id = ?", workspaceID).
 		Count(&count).Error
 	if err != nil {
-		return 0, pkg.ErrInternal.WithMessage("failed to count members").WithDetails(err.Error())
+		return 0, pkg.ErrInternal.WithMessage("failed to count members").WithCause(err)
 	}
 	return int(count), nil
 }
@@ -140,7 +140,7 @@ func (r *WorkspaceRepo) ListMembers(ctx context.Context, workspaceID uuid.UUID) 
 		Order("case when wm.role = 'owner' then 0 else 1 end, wm.joined_at asc").
 		Scan(&rows).Error
 	if err != nil {
-		return nil, pkg.ErrInternal.WithMessage("failed to list members").WithDetails(err.Error())
+		return nil, pkg.ErrInternal.WithMessage("failed to list members").WithCause(err)
 	}
 	return rows, nil
 }
@@ -152,7 +152,7 @@ func (r *WorkspaceRepo) UpdateMemberRole(ctx context.Context, workspaceID, userI
 		Where("workspace_id = ? and user_id = ?", workspaceID, userID).
 		Update("role", role).Error
 	if err != nil {
-		return pkg.ErrInternal.WithMessage("failed to update member role").WithDetails(err.Error())
+		return pkg.ErrInternal.WithMessage("failed to update member role").WithCause(err)
 	}
 	return nil
 }
@@ -163,7 +163,7 @@ func (r *WorkspaceRepo) RemoveMember(ctx context.Context, workspaceID, userID uu
 		Where("workspace_id = ? and user_id = ?", workspaceID, userID).
 		Delete(&model.WorkspaceMember{}).Error
 	if err != nil {
-		return pkg.ErrInternal.WithMessage("failed to remove member").WithDetails(err.Error())
+		return pkg.ErrInternal.WithMessage("failed to remove member").WithCause(err)
 	}
 	return nil
 }
@@ -176,7 +176,7 @@ func (r *WorkspaceRepo) InsertWithOwner(ctx context.Context, ws *model.Workspace
 		return tx.Create(member).Error
 	})
 	if err != nil {
-		return pkg.ErrInternal.WithMessage("failed to create workspace with owner").WithDetails(err.Error())
+		return pkg.ErrInternal.WithMessage("failed to create workspace with owner").WithCause(err)
 	}
 	return nil
 }

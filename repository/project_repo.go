@@ -23,7 +23,7 @@ func (r *ProjectRepo) FindByWorkspace(ctx context.Context, workspaceID uuid.UUID
 
 	var total int64
 	if err := query.Count(&total).Error; err != nil {
-		return nil, 0, pkg.ErrInternal.WithMessage("failed to list projects").WithDetails(err.Error())
+		return nil, 0, pkg.ErrInternal.WithMessage("failed to list projects").WithCause(err)
 	}
 
 	var projects []model.Project
@@ -33,7 +33,7 @@ func (r *ProjectRepo) FindByWorkspace(ctx context.Context, workspaceID uuid.UUID
 		Offset(offset).
 		Find(&projects).Error
 	if err != nil {
-		return nil, 0, pkg.ErrInternal.WithMessage("failed to list projects").WithDetails(err.Error())
+		return nil, 0, pkg.ErrInternal.WithMessage("failed to list projects").WithCause(err)
 	}
 
 	return projects, int(total), nil
@@ -50,21 +50,21 @@ func (r *ProjectRepo) FindByID(ctx context.Context, id uuid.UUID) (*model.Projec
 
 func (r *ProjectRepo) Insert(ctx context.Context, proj *model.Project) *pkg.AppError {
 	if err := r.db.WithContext(ctx).Create(proj).Error; err != nil {
-		return pkg.ErrInternal.WithMessage("failed to create project").WithDetails(err.Error())
+		return pkg.ErrInternal.WithMessage("failed to create project").WithCause(err)
 	}
 	return nil
 }
 
 func (r *ProjectRepo) Update(ctx context.Context, proj *model.Project) *pkg.AppError {
 	if err := r.db.WithContext(ctx).Save(proj).Error; err != nil {
-		return pkg.ErrInternal.WithMessage("failed to update project").WithDetails(err.Error())
+		return pkg.ErrInternal.WithMessage("failed to update project").WithCause(err)
 	}
 	return nil
 }
 
 func (r *ProjectRepo) Delete(ctx context.Context, id uuid.UUID) *pkg.AppError {
 	if err := r.db.WithContext(ctx).Delete(&model.Project{}, "id = ?", id).Error; err != nil {
-		return pkg.ErrInternal.WithMessage("failed to delete project").WithDetails(err.Error())
+		return pkg.ErrInternal.WithMessage("failed to delete project").WithCause(err)
 	}
 	return nil
 }
@@ -76,7 +76,7 @@ func (r *ProjectRepo) CountDocuments(ctx context.Context, projectID uuid.UUID) (
 		Where("project_id = ?", projectID).
 		Count(&count).Error
 	if err != nil {
-		return 0, pkg.ErrInternal.WithMessage("failed to count documents").WithDetails(err.Error())
+		return 0, pkg.ErrInternal.WithMessage("failed to count documents").WithCause(err)
 	}
 	return int(count), nil
 }
