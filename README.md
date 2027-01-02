@@ -186,4 +186,5 @@ Endpoint login dan register (semua alias: `/login`, `/register`, `/api/login`, `
 
 - `docs/BACKEND-CHANGES.md` — catatan perubahan backend per fase.
 - `docs/swagger.yaml` / `docs/swagger.json` — spesifikasi API (Swagger).
-- `migrations/` dan `supabase/schema.sql` — schema database.
+- `docs/security/README.md` — tata kelola keamanan: inventaris aset, klasifikasi, CIA, risk register, access control matrix, checklist peninjauan, retensi & alarm audit log.
+- `migrations/` dan `supabase/schema.sql` — schema database (termasuk `refresh_tokens` dan `audit_logs`).
