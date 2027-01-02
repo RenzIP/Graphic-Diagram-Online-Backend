@@ -26,6 +26,7 @@ type Handlers struct {
 	LoginRateLimit    fiber.Handler
 	RegisterRateLimit fiber.Handler
 	SessionState      middleware.SessionStateChecker
+	AuditLog          fiber.Handler
 }
 
 func Setup(app *fiber.App, cfg *config.Config, h Handlers) {
@@ -34,6 +35,9 @@ func Setup(app *fiber.App, cfg *config.Config, h Handlers) {
 	app.Use(middleware.Logger())
 	app.Use(middleware.SecurityHeaders())
 	app.Use(middleware.CORS(cfg.FrontendURL))
+	if h.AuditLog != nil {
+		app.Use(h.AuditLog)
+	}
 
 	api := app.Group("/api")
 

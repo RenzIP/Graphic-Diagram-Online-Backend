@@ -100,6 +100,7 @@ func New() (*Instance, error) {
 	projRepo := repository.NewProjectRepo(database)
 	docRepo := repository.NewDocumentRepo(database)
 	commentRepo := repository.NewCommentRepo(database)
+	auditRepo := repository.NewAuditRepo(database)
 
 	// --- Service layer ---
 	authSvc := service.NewAuthService(userRepo, sessionRepo)
@@ -128,7 +129,7 @@ func New() (*Instance, error) {
 	// --- Handler layer ---
 	handlers := router.Handlers{
 		Health:            handler.NewHealthHandler(),
-		Auth:              handler.NewAuthHandler(authSvc, cfg),
+		Auth:              handler.NewAuthHandler(authSvc, cfg, auditRepo),
 		Workspace:         handler.NewWorkspaceHandler(wsSvc),
 		Project:           handler.NewProjectHandler(projSvc),
 		Document:          handler.NewDocumentHandler(docSvc),
@@ -141,6 +142,7 @@ func New() (*Instance, error) {
 		LoginRateLimit:    loginRateLimit,
 		RegisterRateLimit: registerRateLimit,
 		SessionState:      authSvc,
+		AuditLog:          middleware.Audit(auditRepo),
 	}
 
 	// Fiber app

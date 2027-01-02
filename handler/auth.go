@@ -2,6 +2,7 @@ package handler
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"log"
 	"strings"
@@ -22,10 +23,48 @@ import (
 type AuthHandler struct {
 	authSvc *service.AuthService
 	cfg     *config.Config
+	audit   middleware.AuditWriter
 }
 
-func NewAuthHandler(authSvc *service.AuthService, cfg *config.Config) *AuthHandler {
-	return &AuthHandler{authSvc: authSvc, cfg: cfg}
+func NewAuthHandler(authSvc *service.AuthService, cfg *config.Config, audit ...middleware.AuditWriter) *AuthHandler {
+	var writer middleware.AuditWriter
+	if len(audit) > 0 {
+		writer = audit[0]
+	}
+	return &AuthHandler{authSvc: authSvc, cfg: cfg, audit: writer}
+}
+
+func (h *AuthHandler) auditEvent(c *fiber.Ctx, action string, actorID uuid.UUID, actorRole, actorLabel, objectType, objectID, result string, meta map[string]any) {
+	if h.audit == nil {
+		return
+	}
+	var actor *uuid.UUID
+	if actorID != uuid.Nil {
+		id := actorID
+		actor = &id
+	}
+	metadata := model.JSONB(`{}`)
+	if meta != nil {
+		if raw, err := json.Marshal(meta); err == nil {
+			metadata = model.JSONB(raw)
+		}
+	}
+	reqID, _ := c.Locals("requestId").(string)
+	entry := &model.AuditLog{
+		ActorID:    actor,
+		ActorRole:  actorRole,
+		ActorLabel: actorLabel,
+		Action:     action,
+		ObjectType: objectType,
+		ObjectID:   objectID,
+		Result:     result,
+		IP:         c.IP(),
+		RequestID:  reqID,
+		Metadata:   metadata,
+	}
+	if err := h.audit.Log(context.Background(), entry); err != nil {
+		log.Printf("[AUDIT] auth event failed action=%s request_id=%s: %v", action, reqID, err)
+	}
 }
 
 // Register godoc
@@ -55,6 +94,7 @@ func (h *AuthHandler) Register(c *fiber.Ctx) error {
 		return handleError(c, appErr)
 	}
 	h.setRefreshCookie(c, resp.RefreshToken)
+	h.auditEvent(c, "auth.register.success", user.ID, user.Role, usernameOf(user), "user", user.ID.String(), "success", map[string]any{"status": 201})
 
 	return pkg.WriteSuccess(c, fiber.StatusCreated, resp)
 }
@@ -79,6 +119,9 @@ func (h *AuthHandler) Login(c *fiber.Ctx) error {
 
 	user, appErr := h.authSvc.Login(c.UserContext(), req)
 	if appErr != nil {
+		h.auditEvent(c, "auth.login.failed", uuid.Nil, "", strings.TrimSpace(req.Identifier), "user", "", "failure", map[string]any{
+			"status": appErr.HTTPStatus, "code": appErr.Code,
+		})
 		return handleError(c, appErr)
 	}
 
@@ -87,6 +130,7 @@ func (h *AuthHandler) Login(c *fiber.Ctx) error {
 		return handleError(c, appErr)
 	}
 	h.setRefreshCookie(c, resp.RefreshToken)
+	h.auditEvent(c, "auth.login.success", user.ID, user.Role, usernameOf(user), "user", user.ID.String(), "success", map[string]any{"status": 200})
 
 	return pkg.WriteSuccess(c, fiber.StatusOK, resp)
 }
@@ -113,6 +157,7 @@ func (h *AuthHandler) Refresh(c *fiber.Ctx) error {
 		return handleError(c, pkg.ErrInternal.WithMessage("failed to sign auth token").WithCause(err))
 	}
 	h.setRefreshCookie(c, newRefresh)
+	h.auditEvent(c, "auth.refresh.success", user.ID, user.Role, usernameOf(user), "user", user.ID.String(), "success", map[string]any{"status": 200})
 	return pkg.WriteSuccess(c, fiber.StatusOK, &dto.AuthCallbackResp{
 		Token:        token,
 		RefreshToken: newRefresh,
@@ -147,6 +192,9 @@ func (h *AuthHandler) Logout(c *fiber.Ctx) error {
 		}
 	}
 	h.clearRefreshCookie(c)
+	if userID != uuid.Nil {
+		h.auditEvent(c, "auth.logout", userID, middleware.GetRole(c), "", "user", userID.String(), "success", map[string]any{"status": 200})
+	}
 	return pkg.WriteSuccess(c, fiber.StatusOK, fiber.Map{"message": "logged out"})
 }
 
@@ -252,6 +300,7 @@ func (h *AuthHandler) ChangePassword(c *fiber.Ctx) error {
 	if appErr := h.authSvc.ChangePassword(c.UserContext(), userID, req); appErr != nil {
 		return handleError(c, appErr)
 	}
+	h.auditEvent(c, "auth.password.changed", userID, middleware.GetRole(c), "", "user", userID.String(), "success", map[string]any{"status": 200})
 
 	return pkg.WriteSuccess(c, fiber.StatusOK, fiber.Map{
 		"message": "password changed successfully",
