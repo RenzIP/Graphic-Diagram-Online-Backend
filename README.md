@@ -1,6 +1,13 @@
 # GraDiOl Backend
 
-Backend service untuk GraDiOl (Graphic Diagram Online), platform editor diagram kolaboratif berbasis web.
+Backend service untuk **GraDiOl (Graphic Diagram Online)**, platform editor diagram kolaboratif berbasis web. Menyediakan REST API (workspace, proyek, dokumen diagram, riwayat versi, komentar/chat), autentikasi lokal dan OAuth, panel admin, serta WebSocket untuk kolaborasi realtime.
+
+## Anggota Kelompok
+
+| NPM | Nama | GitHub |
+| --- | --- | --- |
+| 714240032 | Mochamad Fauzi Nur Fadilah | [@Fauzinrfdlh10](https://github.com/Fauzinrfdlh10) |
+| 714240060 | Muhammad Bagus Tri Atmaja | [@BAGUS0630](https://github.com/BAGUS0630) |
 
 ## Tech Stack
 
@@ -9,166 +16,162 @@ Backend service untuk GraDiOl (Graphic Diagram Online), platform editor diagram 
 | Go 1.25 | Bahasa utama |
 | Fiber v2 | HTTP framework + WebSocket |
 | GORM | ORM PostgreSQL |
-| Supabase/PostgreSQL | Database utama |
+| PostgreSQL / Supabase | Database utama (hanya database; autentikasi bukan Supabase Auth) |
 | Redis | Presence tracking, node locks, pub/sub |
-| Supabase Auth | Autentikasi JWT |
+| JWT HS256 (self-signed) + bcrypt | Autentikasi sesi (token 7 hari) dan hash password |
+| OAuth 2.0 Google & GitHub | Login pihak ketiga |
 
-## Setup
+## Fitur Utama
+
+- Autentikasi lokal (`username`/`email` + password) dan OAuth Google/GitHub.
+- Workspace, anggota workspace (owner/editor/viewer), proyek, dokumen diagram, riwayat versi dan restore.
+- Komentar/chat diskusi pada dokumen dengan notifikasi realtime lewat WebSocket.
+- Panel admin global (`/api/admin/*`): ringkasan, pengguna, role, workspace, dokumen.
+- WebSocket kolaborasi realtime di `/ws/:documentId`.
+
+## Instalasi
 
 ```bash
 cp .env.example .env
 go mod download
 ```
 
-Isi database environment dengan connection string Supabase/PostgreSQL:
+Isi variabel lingkungan utama di `.env` (lihat `.env.example` untuk daftar lengkap; jangan commit `.env`):
 
 ```env
-SUPABASE_DATABASE_URL=postgresql://postgres:[PASSWORD]@[HOST]:5432/postgres
+PORT=8080
+ENV=development
+SUPABASE_DATABASE_URL=postgresql://<user>:<password>@<host>:5432/<db>
+JWT_SECRET=<rahasia-acak>
 FRONTEND_URL=http://localhost:3000,http://localhost:3001
+BACKEND_URL=http://localhost:8080
+REDIS_URL=redis://localhost:6379
+GOOGLE_CLIENT_ID=...        # opsional
+GOOGLE_CLIENT_SECRET=...    # opsional
+GITHUB_CLIENT_ID=...        # opsional
+GITHUB_CLIENT_SECRET=...    # opsional
 ```
 
-Untuk development lokal, izinkan kedua port frontend karena keduanya dipakai;
-jika hanya satu yang diizinkan, login/register dari port lain gagal dengan
-`Failed to fetch` akibat CORS.
+Catatan:
 
-## Database
+- `JWT_SECRET` wajib diisi dan tidak boleh memakai nilai default ketika `ENV=production`.
+- Untuk development lokal, izinkan kedua port frontend (`FRONTEND_URL=http://localhost:3000,http://localhost:3001`); jika hanya satu yang diizinkan, login/register dari port lain gagal dengan `Failed to fetch` akibat CORS.
+- `BACKEND_URL` harus menunjuk ke port yang sama dengan callback OAuth yang didaftarkan di penyedia.
 
-Schema PostgreSQL tersedia di:
+## Database dan Migrasi
+
+Schema PostgreSQL tersedia di `supabase/schema.sql` (dan SQL per tabel di `migrations/`, serta `supabase/migrations/`).
 
 ```bash
-supabase/schema.sql
+go run ./cmd/migrate setup   # membuat tabel dan indeks
+go run ./cmd/migrate seed    # mengisi data demo
+go run ./cmd/migrate reset   # hapus lalu buat ulang schema (destruktif)
 ```
 
-Jalankan migrasi lokal:
+## Akun Dummy untuk Pengujian
+
+Jangan pernah menulis nilai password ke repository; atur lewat variabel lingkungan atau file `.env`/`.env.e2e.backend` yang di-ignore git.
+
+| Command | Akun | Variabel lingkungan | Keterangan |
+| --- | --- | --- | --- |
+| `go run ./cmd/e2eseed` | `gradiol_e2e` | `E2E_SEED_PASSWORD` | Membuat akun uji, workspace `E2E Workspace`, proyek, dan dokumen contoh secara idempoten. |
+| `go run ./cmd/e2eadminseed` | `gradiol_e2e_admin` | `E2E_ADMIN_PASSWORD` | Membuat akun admin global untuk uji `/admin`; hanya menerima database lokal (`localhost`/`127.0.0.1`). |
+
+Contoh (nilai password diisi sendiri di `.env` lokal):
 
 ```bash
-go run ./cmd/migrate setup
+set -a && . ./.env && set +a
+go run ./cmd/e2eseed
+go run ./cmd/e2eadminseed
 ```
 
-Seed data demo:
-
-```bash
-go run ./cmd/migrate seed
-```
-
-Reset schema:
-
-```bash
-go run ./cmd/migrate reset
-```
-
-## Development
+## Menjalankan
 
 ```bash
 go run ./cmd/api
 ```
 
-Server berjalan di `http://localhost:8080`.
+Server berjalan di `http://localhost:8080`. Health check: `http://localhost:8080/api/health`. Dokumentasi Swagger UI tersedia di `http://localhost:8080/docs/`.
 
-## Menjalankan dengan Docker
-
-Pastikan Docker Desktop dan Docker Compose tersedia, lalu dari direktori backend jalankan:
+### Docker Compose
 
 ```bash
 docker compose up --build
 ```
 
-Compose menjalankan PostgreSQL dan Redis lokal, menyiapkan tabel backend, lalu menjalankan API di `http://localhost:8080`. Endpoint health check tersedia di `http://localhost:8080/api/health`. Untuk konfigurasi khusus, salin `.env.example` menjadi `.env` sebelum menjalankan Compose.
+Compose menjalankan PostgreSQL dan Redis lokal, menyiapkan tabel backend, lalu menjalankan API di `http://localhost:8080`. Hentikan dengan `Ctrl+C` lalu `docker compose down`; `docker compose down -v` akan menghapus data database.
 
-Hentikan layanan dengan `Ctrl+C`, lalu jalankan `docker compose down`. Data PostgreSQL tetap disimpan di volume `postgres_data`; menghapusnya dengan `docker compose down -v` akan menghapus data database.
+### Deploy ke Render
 
-## Deploy ke Render
+Blueprint deploy ada di `render.yaml` (auto-deploy saat push ke `main`). Binary yang dijalankan adalah `./bin/gradiol-api`; migrasi dijalankan manual dari Render Shell dengan `./bin/gradiol-migrate setup`. Variabel produksi (secrets) diisi di dashboard Render: `ENV`, `JWT_SECRET`, `SUPABASE_DATABASE_URL`, `FRONTEND_URL`, `BACKEND_URL`, `REDIS_URL`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET`.
 
-Blueprint deploy berada di root repo backend:
+## Daftar Endpoint
 
-```bash
-render.yaml
-```
-
-Karena backend adalah repo tersendiri, Render membangun langsung dari root repo (tidak ada `rootDir`/`buildFilter`), meng-compile dua binary (`gradiol-api` dan `gradiol-migrate`), lalu menjalankan:
-
-```bash
-./bin/gradiol-api
-```
-
-Deploy otomatis aktif (`autoDeploy: true`) — setiap push ke branch utama akan men-trigger build baru.
-
-Env production yang perlu diisi di dashboard Render (secrets, `sync: false`):
-
-```env
-ENV=production
-JWT_SECRET=...
-SUPABASE_DATABASE_URL=...
-FRONTEND_URL=https://domain-frontend
-BACKEND_URL=https://gradiol-backend.onrender.com
-REDIS_URL=...
-GOOGLE_CLIENT_ID=...
-GOOGLE_CLIENT_SECRET=...
-GITHUB_CLIENT_ID=...
-GITHUB_CLIENT_SECRET=...
-```
-
-Render otomatis mengisi `PORT`, jadi tidak perlu set manual.
-
-Setelah deploy pertama, jalankan schema setup dari Render Shell:
-
-```bash
-./bin/gradiol-migrate setup
-```
-
-Catatan: migrasi sengaja tidak dimasukkan sebagai `preDeployCommand` karena fitur tersebut hanya tersedia untuk paid web service di Render. Untuk plan free, jalankan command migrasi secara manual dari Render Shell.
-
-> Catatan tentang Google Cloud Functions: backend sebelumnya men-deploy ke GCF Gen 2. File entry point lama (`function.go` dan `gcf/function.go`) kini dikecualikan dari build lewat build tag `//go:build ignore`.
->
-> **Langkah wajib sebelum deploy pertama** — jalankan di lokal:
->
-> ```bash
-> cd backend
-> # 1. Hapus file entry point GCF lama (kode asli tetap tersimpan di git history):
-> del function.go            # Windows (cmd)   |   rm function.go            # macOS/Linux
-> rmdir /s /q gcf            # Windows (cmd)   |   rm -rf gcf                 # macOS/Linux
-> # 2. Bersihkan dependency yang kini tidak terpakai:
-> go mod tidy   # menghapus functions-framework-go + dependency turunannya (mis. cloudevents/sdk-go/v2)
-> # 3. Pastikan build & vet bersih tanpa import GCF:
-> go build ./...
-> go vet ./...
-> ```
->
-> `go mod tidy` bersifat **wajib**, bukan opsional: tanpa itu, `functions-framework-go` tetap tercatat sebagai direct dependency di `go.mod` dan dapat membuat gate `go mod tidy --check`/`go mod verify` di CI gagal. Jika Anda lebih suka tidak menghapus file GCF, biarkan saja — keduanya sudah diberi build tag `//go:build ignore` sehingga tidak ikut dikompilasi. Tapi menghapus lebih bersih.
-
-## Dokumentasi
-
-- `docs/BACKEND-CHANGES.md` — catatan perubahan backend per fase (B0-B6): peta rute, skema, protokol WS, rencana dan rollback.
-- `docs/swagger.yaml` / `docs/swagger.json` — spesifikasi API (Swagger).
-
-## Deploy (tanpa Google Cloud)
-
-Deployment production memakai **Render** (`render.yaml`, auto-deploy saat push ke `main`).
-Workflow deploy ke Google Cloud Functions dan Cloud Run sudah dihapus karena project
-GCP tidak memiliki billing aktif; tidak ada lagi deploy ke GCP dari repo ini.
-
-## API
+### Publik dan autentikasi
 
 | Method | Endpoint | Deskripsi |
 | --- | --- | --- |
 | GET | `/api/health` | Health check |
-| POST | `/api/auth/callback` | OAuth callback handler |
-| GET | `/api/workspaces` | List user workspaces |
-| POST | `/api/workspaces` | Create workspace |
-| PUT | `/api/workspaces/:id` | Update workspace |
-| DELETE | `/api/workspaces/:id` | Delete workspace |
-| GET | `/api/workspaces/:id/projects` | List projects in workspace |
-| POST | `/api/projects` | Create project |
-| PUT | `/api/projects/:id` | Update project |
-| DELETE | `/api/projects/:id` | Delete project |
-| GET | `/api/projects/:id/documents` | List documents in project |
-| POST | `/api/documents` | Create document |
-| GET | `/api/documents/:id` | Get document detail |
-| PUT | `/api/documents/:id` | Update document |
-| DELETE | `/api/documents/:id` | Delete document |
+| POST | `/api/auth/register`, `/api/register`, `/register` | Registrasi akun (alias) |
+| POST | `/api/auth/login`, `/api/login`, `/login` | Login akun (alias) |
+| GET | `/api/auth/google` | Mulai OAuth Google |
+| GET | `/api/auth/google/callback` | Callback OAuth Google |
+| GET | `/api/auth/github` | Mulai OAuth GitHub |
+| GET | `/api/auth/github/callback` | Callback OAuth GitHub |
+
+### Terautentikasi (`Authorization: Bearer <token>`)
+
+| Method | Endpoint | Deskripsi |
+| --- | --- | --- |
+| GET | `/api/auth/me` | Profil pengguna saat ini |
+| PUT | `/api/auth/profile` | Ubah profil |
+| PUT/POST | `/api/change-password` | Ubah password |
+| GET/POST | `/api/workspaces` | Daftar / buat workspace |
+| PUT/DELETE | `/api/workspaces/:id` | Ubah / hapus workspace |
+| GET/POST | `/api/workspaces/:id/members` | Daftar / tambah anggota |
+| PUT/DELETE | `/api/workspaces/:id/members/:userId` | Ubah role / hapus anggota |
+| GET | `/api/workspaces/:id/projects` | Daftar proyek dalam workspace |
+| POST | `/api/projects` | Buat proyek |
+| PUT/DELETE | `/api/projects/:id` | Ubah / hapus proyek |
+| GET | `/api/documents/recent` | Dokumen terbaru |
+| GET | `/api/projects/:id/documents` | Daftar dokumen dalam proyek |
+| GET | `/api/documents/:id` | Detail dokumen |
+| POST | `/api/documents` | Buat dokumen |
+| PUT/DELETE | `/api/documents/:id` | Ubah / hapus dokumen |
+| GET | `/api/documents/:id/versions` | Daftar versi dokumen |
+| POST | `/api/documents/:id/versions/:version/restore` | Pulihkan versi |
+| GET | `/api/documents/:id/comments` | Daftar komentar/chat dokumen |
+| GET | `/api/documents/:id/comments/members` | Anggota yang dapat disebut |
+| POST | `/api/documents/:id/comments` | Kirim komentar |
+| PUT/DELETE | `/api/comments/:id` | Ubah / hapus komentar |
+
+### Admin global (role admin dari database)
+
+| Method | Endpoint | Deskripsi |
+| --- | --- | --- |
+| GET | `/api/admin/overview` | Ringkasan dashboard admin |
+| GET | `/api/admin/users` | Daftar pengguna |
+| PUT | `/api/admin/users/:id/role` | Ubah role pengguna |
+| DELETE | `/api/admin/users/:id` | Hapus pengguna |
+| GET | `/api/admin/workspaces` | Daftar workspace |
+| DELETE | `/api/admin/workspaces/:id` | Hapus workspace |
+| GET | `/api/admin/documents` | Daftar dokumen |
+| DELETE | `/api/admin/documents/:id` | Hapus dokumen |
 
 ## WebSocket
 
 ```text
-ws://localhost:8080/ws/:documentId
+ws://localhost:8080/ws/:documentId?token=<JWT>
 ```
+
+Koneksi WebSocket memerlukan token JWT (dikirim sebagai query `?token=`), lalu otorisasi keanggotaan workspace diperiksa sebelum bergabung ke room dokumen.
+
+## Catatan Rate Limit
+
+Saat audit, konfigurasi `RateLimitConfig` sudah ada di `config/config.go` tetapi belum dipasang pada router, sehingga endpoint login/register belum memiliki pembatasan percobaan (temuan F-01 pada LKM 06). Rencana perbaikan: rate limiter berbasis Redis per IP dan per identifier.
+
+## Dokumentasi
+
+- `docs/BACKEND-CHANGES.md` — catatan perubahan backend per fase.
+- `docs/swagger.yaml` / `docs/swagger.json` — spesifikasi API (Swagger).
+- `migrations/` dan `supabase/schema.sql` — schema database.
