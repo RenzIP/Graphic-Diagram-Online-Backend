@@ -121,12 +121,19 @@ func (s *DocumentService) Create(ctx context.Context, userID uuid.UUID, req dto.
 		return nil, pkg.ErrForbidden.WithMessage("viewers cannot create documents")
 	}
 
-	// Parse optional project_id
+	// Parse optional project_id and ensure it belongs to the same workspace.
 	var projectID *uuid.UUID
 	if req.ProjectID != nil && *req.ProjectID != "" {
 		pid, err := uuid.Parse(*req.ProjectID)
 		if err != nil {
 			return nil, pkg.ErrBadRequest.WithMessage("invalid project_id")
+		}
+		proj, appErr := s.projRepo.FindByID(ctx, pid)
+		if appErr != nil {
+			return nil, appErr
+		}
+		if appErr := ensureProjectInWorkspace(proj, workspaceID); appErr != nil {
+			return nil, appErr
 		}
 		projectID = &pid
 	}
@@ -206,6 +213,24 @@ func (s *DocumentService) Update(ctx context.Context, userID, docID uuid.UUID, r
 		return nil, appErr
 	}
 
+	// Validate a requested project change before mutating any field so a
+	// cross-workspace project_id is rejected without a partial write.
+	var requestedProjectID *uuid.UUID
+	if req.ProjectID != nil && *req.ProjectID != "" {
+		pid, err := uuid.Parse(*req.ProjectID)
+		if err != nil {
+			return nil, pkg.ErrBadRequest.WithMessage("invalid project_id")
+		}
+		proj, appErr := s.projRepo.FindByID(ctx, pid)
+		if appErr != nil {
+			return nil, appErr
+		}
+		if appErr := ensureProjectInWorkspace(proj, doc.WorkspaceID); appErr != nil {
+			return nil, appErr
+		}
+		requestedProjectID = &pid
+	}
+
 	// Capture the pre-write state. The history snapshot is only created after
 	// the conditional write wins, so a losing writer never pollutes history.
 	oldContent, oldView := doc.Content, doc.View
@@ -217,16 +242,7 @@ func (s *DocumentService) Update(ctx context.Context, userID, docID uuid.UUID, r
 		changed = true
 	}
 	if req.ProjectID != nil {
-		var next *uuid.UUID
-		if *req.ProjectID == "" {
-			next = nil // set to orphan
-		} else {
-			pid, err := uuid.Parse(*req.ProjectID)
-			if err != nil {
-				return nil, pkg.ErrBadRequest.WithMessage("invalid project_id")
-			}
-			next = &pid
-		}
+		next := requestedProjectID // nil means clear/orphan the document
 		if !uuidPtrEqual(next, doc.ProjectID) {
 			doc.ProjectID = next
 			changed = true
@@ -445,6 +461,18 @@ func (s *DocumentService) findProjectForAuth(ctx context.Context, projectID, use
 		return nil, appErr
 	}
 	return proj, nil
+}
+
+// ensureProjectInWorkspace rejects projects that do not exist or belong to a
+// different workspace than the document.
+func ensureProjectInWorkspace(project *model.Project, workspaceID uuid.UUID) *pkg.AppError {
+	if project == nil {
+		return pkg.ErrNotFound.WithMessage("project not found")
+	}
+	if project.WorkspaceID != workspaceID {
+		return pkg.ErrForbidden.WithMessage("project does not belong to this workspace")
+	}
+	return nil
 }
 
 func toDocumentResp(d *model.Document) *dto.DocumentResp {
