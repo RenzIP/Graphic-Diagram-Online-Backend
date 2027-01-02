@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/joho/godotenv"
@@ -91,11 +92,14 @@ func Load() (*Config, error) {
 		LogFormat: getEnv("LOG_FORMAT", "text"),
 	}
 
+	// JWT_SECRET must never be empty or the built-in development default,
+	// regardless of ENV (development, staging, or production).
+	if err := validateJWTSecret(cfg.JWTSecret); err != nil {
+		return nil, err
+	}
+
 	// Fail fast in production if critical config is missing
 	if cfg.Env == "production" {
-		if cfg.JWTSecret == "" || cfg.JWTSecret == "dev-secret-change-me" {
-			return nil, fmt.Errorf("JWT_SECRET is required in production (and must not be the default)")
-		}
 		if cfg.DatabaseURL == "" {
 			return nil, fmt.Errorf("SUPABASE_DATABASE_URL or DATABASE_URL is required in production")
 		}
@@ -107,6 +111,13 @@ func Load() (*Config, error) {
 // IsDevelopment returns true when running in development mode.
 func (c *Config) IsDevelopment() bool {
 	return c.Env == "development"
+}
+
+func validateJWTSecret(secret string) error {
+	if strings.TrimSpace(secret) == "" || secret == "dev-secret-change-me" {
+		return fmt.Errorf("JWT_SECRET is required and must not be the default value")
+	}
+	return nil
 }
 
 func getEnv(key, fallback string) string {

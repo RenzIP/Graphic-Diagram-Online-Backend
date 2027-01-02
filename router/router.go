@@ -41,10 +41,12 @@ func Setup(app *fiber.App, cfg *config.Config, h Handlers) {
 
 	api := app.Group("/api")
 
-	// Swagger documentation endpoint
-	app.Get("/docs/*", swagger.New(swagger.Config{
-		URL: "doc.json", // Relative URL so it resolves correctly behind proxy/GCF path prefixes
-	}))
+	// Swagger documentation endpoint — disabled in production.
+	if cfg.Env != "production" {
+		app.Get("/docs/*", swagger.New(swagger.Config{
+			URL: "doc.json", // Relative URL so it resolves correctly behind proxy/GCF path prefixes
+		}))
+	}
 
 	registerHandlers := []fiber.Handler{}
 	if h.RegisterRateLimit != nil {
@@ -67,10 +69,11 @@ func Setup(app *fiber.App, cfg *config.Config, h Handlers) {
 	api.Post("/auth/register", registerHandlers...)
 	api.Post("/auth/login", loginHandlers...)
 
-	api.Post("/auth/refresh", h.Auth.Refresh)
-	api.Post("/auth/logout", h.Auth.Logout)
-	api.Post("/logout", h.Auth.Logout)
-	app.Post("/logout", h.Auth.Logout)
+	csrfGuard := middleware.OriginGuard(cfg.FrontendURL + "," + cfg.BackendURL)
+	api.Post("/auth/refresh", csrfGuard, h.Auth.Refresh)
+	api.Post("/auth/logout", csrfGuard, h.Auth.Logout)
+	api.Post("/logout", csrfGuard, h.Auth.Logout)
+	app.Post("/logout", csrfGuard, h.Auth.Logout)
 
 	api.Get("/auth/google", h.Auth.GoogleLogin)
 	api.Get("/auth/google/callback", h.Auth.GoogleCallback)

@@ -65,6 +65,7 @@ func TestLoadDotEnv_MissingOverrideFallsBack(t *testing.T) {
 }
 
 func TestLoad_OAuthRedirectOverrides(t *testing.T) {
+	t.Setenv("JWT_SECRET", "unit-test-secret-not-default")
 	t.Setenv("GOOGLE_REDIRECT_URI", "http://localhost:8081/api/auth/google/callback")
 	t.Setenv("GITHUB_REDIRECT_URI", "http://localhost:8081/api/auth/github/callback")
 
@@ -81,6 +82,7 @@ func TestLoad_OAuthRedirectOverrides(t *testing.T) {
 }
 
 func TestLoad_OAuthRedirectDefaultsEmpty(t *testing.T) {
+	t.Setenv("JWT_SECRET", "unit-test-secret-not-default")
 	for _, key := range []string{"GOOGLE_REDIRECT_URI", "GITHUB_REDIRECT_URI"} {
 		key := key
 		original, existed := os.LookupEnv(key)

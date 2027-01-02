@@ -235,10 +235,12 @@ func (h *AuthHandler) clearRefreshCookie(c *fiber.Ctx) {
 }
 
 func (h *AuthHandler) refreshTokenFromRequest(c *fiber.Ctx, bodyToken string) string {
-	if cookie := strings.TrimSpace(c.Cookies("refresh_token")); cookie != "" {
-		return cookie
+	// Explicit body token takes precedence over the ambient cookie so API/CLI
+	// callers cannot be confused with cookie-based browser sessions.
+	if token := strings.TrimSpace(bodyToken); token != "" {
+		return token
 	}
-	return strings.TrimSpace(bodyToken)
+	return strings.TrimSpace(c.Cookies("refresh_token"))
 }
 
 func (h *AuthHandler) userIDFromAuthorization(header string) (uuid.UUID, bool) {

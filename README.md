@@ -182,6 +182,12 @@ badan respons JSON; access token berumur 15 menit disimpan klien di memori.
 
 Endpoint login dan register (semua alias: `/login`, `/register`, `/api/login`, `/api/register`, `/api/auth/login`, `/api/auth/register`) dibatasi per IP dan per identifier (username/email) dalam jendela 1 menit. Default: login 10 percobaan/menit dan register 5 percobaan/menit; dapat diatur lewat `RATE_LIMIT_LOGIN` dan `RATE_LIMIT_REGISTER`. Penghitung disimpan di Redis (fallback in-memory bila Redis tidak tersedia) dan respons yang dibatasi mengembalikan HTTP 429 `RATE_LIMITED` dengan header `Retry-After`.
 
+## Catatan Keamanan Rilis
+
+- `JWT_SECRET` wajib diisi dan tidak boleh bernilai default `dev-secret-change-me` pada semua `ENV` (development, staging, production).
+- Swagger UI `/docs/` hanya didaftarkan ketika `ENV` bukan `production`.
+- Endpoint yang memakai cookie sesi (`POST /api/auth/refresh`, `/api/auth/logout`, `/logout`) dilindungi pemeriksaan `Origin`/`Referer` terhadap `FRONTEND_URL`/`BACKEND_URL`; klien non-browser dapat memakai header `Authorization: Bearer` atau `refresh_token` di body JSON.
+
 ## Dokumentasi
 
 - `docs/BACKEND-CHANGES.md` — catatan perubahan backend per fase.
