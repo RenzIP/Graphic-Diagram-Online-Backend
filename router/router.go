@@ -12,16 +12,18 @@ import (
 )
 
 type Handlers struct {
-	Health    *handler.HealthHandler
-	Auth      *handler.AuthHandler
-	Workspace *handler.WorkspaceHandler
-	Project   *handler.ProjectHandler
-	Document  *handler.DocumentHandler
-	Comment   *handler.CommentHandler
-	Admin     *handler.AdminHandler
-	Hub       *ws.Hub          // WebSocket collaboration hub
-	Validator *ws.JWTValidator // JWT validator for WebSocket auth
-	WSAuthz   ws.Authorizer    // resolves workspace membership/role for WS connections
+	Health            *handler.HealthHandler
+	Auth              *handler.AuthHandler
+	Workspace         *handler.WorkspaceHandler
+	Project           *handler.ProjectHandler
+	Document          *handler.DocumentHandler
+	Comment           *handler.CommentHandler
+	Admin             *handler.AdminHandler
+	Hub               *ws.Hub          // WebSocket collaboration hub
+	Validator         *ws.JWTValidator // JWT validator for WebSocket auth
+	WSAuthz           ws.Authorizer    // resolves workspace membership/role for WS connections
+	LoginRateLimit    fiber.Handler
+	RegisterRateLimit fiber.Handler
 }
 
 func Setup(app *fiber.App, cfg *config.Config, h Handlers) {
@@ -37,14 +39,26 @@ func Setup(app *fiber.App, cfg *config.Config, h Handlers) {
 		URL: "doc.json", // Relative URL so it resolves correctly behind proxy/GCF path prefixes
 	}))
 
-	app.Post("/register", h.Auth.Register)
-	app.Post("/login", h.Auth.Login)
+	registerHandlers := []fiber.Handler{}
+	if h.RegisterRateLimit != nil {
+		registerHandlers = append(registerHandlers, h.RegisterRateLimit)
+	}
+	registerHandlers = append(registerHandlers, h.Auth.Register)
+
+	loginHandlers := []fiber.Handler{}
+	if h.LoginRateLimit != nil {
+		loginHandlers = append(loginHandlers, h.LoginRateLimit)
+	}
+	loginHandlers = append(loginHandlers, h.Auth.Login)
+
+	app.Post("/register", registerHandlers...)
+	app.Post("/login", loginHandlers...)
 
 	api.Get("/health", h.Health.Check)
-	api.Post("/register", h.Auth.Register)
-	api.Post("/login", h.Auth.Login)
-	api.Post("/auth/register", h.Auth.Register)
-	api.Post("/auth/login", h.Auth.Login)
+	api.Post("/register", registerHandlers...)
+	api.Post("/login", loginHandlers...)
+	api.Post("/auth/register", registerHandlers...)
+	api.Post("/auth/login", loginHandlers...)
 
 	api.Get("/auth/google", h.Auth.GoogleLogin)
 	api.Get("/auth/google/callback", h.Auth.GoogleCallback)

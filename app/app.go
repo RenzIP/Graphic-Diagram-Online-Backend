@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log"
 	"os"
+	"time"
 
 	"github.com/gofiber/fiber/v2"
 	goredis "github.com/redis/go-redis/v9"
@@ -15,6 +16,7 @@ import (
 	"github.com/RenzIP/Graphic-Diagram-Online/config"
 	"github.com/RenzIP/Graphic-Diagram-Online/db"
 	"github.com/RenzIP/Graphic-Diagram-Online/handler"
+	"github.com/RenzIP/Graphic-Diagram-Online/middleware"
 	"github.com/RenzIP/Graphic-Diagram-Online/model"
 	redissvc "github.com/RenzIP/Graphic-Diagram-Online/redis"
 	"github.com/RenzIP/Graphic-Diagram-Online/repository"
@@ -105,18 +107,37 @@ func New() (*Instance, error) {
 	docSvc := service.NewDocumentService(docRepo, projRepo, wsSvc)
 	commentSvc := service.NewCommentService(commentRepo, docRepo, wsSvc)
 
+	// --- Rate limiters (login/register per IP and per identifier) ---
+	rateLimitStore := middleware.NewRedisRateLimitStore(redisClient)
+	loginRateLimit := middleware.AuthRateLimit(middleware.AuthRateLimitOptions{
+		Scope:            "login",
+		Limit:            cfg.RateLimits.Login,
+		Window:           time.Minute,
+		Store:            rateLimitStore,
+		IdentifierFields: []string{"identifier"},
+	})
+	registerRateLimit := middleware.AuthRateLimit(middleware.AuthRateLimitOptions{
+		Scope:            "register",
+		Limit:            cfg.RateLimits.Register,
+		Window:           time.Minute,
+		Store:            rateLimitStore,
+		IdentifierFields: []string{"username", "email"},
+	})
+
 	// --- Handler layer ---
 	handlers := router.Handlers{
-		Health:    handler.NewHealthHandler(),
-		Auth:      handler.NewAuthHandler(authSvc, cfg),
-		Workspace: handler.NewWorkspaceHandler(wsSvc),
-		Project:   handler.NewProjectHandler(projSvc),
-		Document:  handler.NewDocumentHandler(docSvc),
-		Comment:   handler.NewCommentHandler(commentSvc, hub),
-		Admin:     handler.NewAdminHandler(database),
-		Hub:       hub,
-		Validator: validator,
-		WSAuthz:   docSvc,
+		Health:            handler.NewHealthHandler(),
+		Auth:              handler.NewAuthHandler(authSvc, cfg),
+		Workspace:         handler.NewWorkspaceHandler(wsSvc),
+		Project:           handler.NewProjectHandler(projSvc),
+		Document:          handler.NewDocumentHandler(docSvc),
+		Comment:           handler.NewCommentHandler(commentSvc, hub),
+		Admin:             handler.NewAdminHandler(database),
+		Hub:               hub,
+		Validator:         validator,
+		WSAuthz:           docSvc,
+		LoginRateLimit:    loginRateLimit,
+		RegisterRateLimit: registerRateLimit,
 	}
 
 	// Fiber app
@@ -163,4 +184,3 @@ func fiberErrorHandler(c *fiber.Ctx, err error) error {
 		"message": message,
 	})
 }
-

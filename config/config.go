@@ -10,9 +10,11 @@ import (
 
 // RateLimitConfig holds per-scope rate limit settings (requests per minute).
 type RateLimitConfig struct {
-	Global int // 100/min default
-	Write  int // 30/min default
-	Export int // 10/min default
+	Global   int // 100/min default
+	Write    int // 30/min default
+	Export   int // 10/min default
+	Login    int // attempts per minute per IP/identifier (default 10)
+	Register int // attempts per minute per IP/identifier (default 5)
 }
 
 // Config holds all application configuration loaded from environment variables.
@@ -74,9 +76,11 @@ func Load() (*Config, error) {
 		FrontendURL:        getEnv("FRONTEND_URL", "http://localhost:3000"),
 		BackendURL:         getEnv("BACKEND_URL", "http://localhost:8080"),
 		RateLimits: RateLimitConfig{
-			Global: getEnvInt("RATE_LIMIT_GLOBAL", 100),
-			Write:  getEnvInt("RATE_LIMIT_WRITE", 30),
-			Export: getEnvInt("RATE_LIMIT_EXPORT", 10),
+			Global:   getEnvInt("RATE_LIMIT_GLOBAL", 100),
+			Write:    getEnvInt("RATE_LIMIT_WRITE", 30),
+			Export:   getEnvInt("RATE_LIMIT_EXPORT", 10),
+			Login:    getEnvInt("RATE_LIMIT_LOGIN", 10),
+			Register: getEnvInt("RATE_LIMIT_REGISTER", 5),
 		},
 		LogLevel:  getEnv("LOG_LEVEL", "debug"),
 		LogFormat: getEnv("LOG_FORMAT", "text"),

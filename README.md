@@ -168,7 +168,7 @@ Koneksi WebSocket memerlukan token JWT (dikirim sebagai query `?token=`), lalu o
 
 ## Catatan Rate Limit
 
-Saat audit, konfigurasi `RateLimitConfig` sudah ada di `config/config.go` tetapi belum dipasang pada router, sehingga endpoint login/register belum memiliki pembatasan percobaan (temuan F-01 pada LKM 06). Rencana perbaikan: rate limiter berbasis Redis per IP dan per identifier.
+Endpoint login dan register (semua alias: `/login`, `/register`, `/api/login`, `/api/register`, `/api/auth/login`, `/api/auth/register`) dibatasi per IP dan per identifier (username/email) dalam jendela 1 menit. Default: login 10 percobaan/menit dan register 5 percobaan/menit; dapat diatur lewat `RATE_LIMIT_LOGIN` dan `RATE_LIMIT_REGISTER`. Penghitung disimpan di Redis (fallback in-memory bila Redis tidak tersedia) dan respons yang dibatasi mengembalikan HTTP 429 `RATE_LIMITED` dengan header `Retry-After`.
 
 ## Dokumentasi
 
