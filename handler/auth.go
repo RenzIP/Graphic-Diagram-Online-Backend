@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"log"
-	"net/url"
 	"strings"
 	"time"
 
@@ -55,6 +54,7 @@ func (h *AuthHandler) Register(c *fiber.Ctx) error {
 	if appErr != nil {
 		return handleError(c, appErr)
 	}
+	h.setRefreshCookie(c, resp.RefreshToken)
 
 	return pkg.WriteSuccess(c, fiber.StatusCreated, resp)
 }
@@ -86,6 +86,7 @@ func (h *AuthHandler) Login(c *fiber.Ctx) error {
 	if appErr != nil {
 		return handleError(c, appErr)
 	}
+	h.setRefreshCookie(c, resp.RefreshToken)
 
 	return pkg.WriteSuccess(c, fiber.StatusOK, resp)
 }
@@ -93,14 +94,17 @@ func (h *AuthHandler) Login(c *fiber.Ctx) error {
 // Refresh rotates a refresh token and issues a new access token.
 func (h *AuthHandler) Refresh(c *fiber.Ctx) error {
 	var req dto.RefreshReq
-	if err := c.BodyParser(&req); err != nil {
-		return handleError(c, pkg.ErrBadRequest.WithMessage("invalid request body"))
+	if len(c.Body()) > 0 {
+		if err := c.BodyParser(&req); err != nil {
+			return handleError(c, pkg.ErrBadRequest.WithMessage("invalid request body"))
+		}
 	}
-	if strings.TrimSpace(req.RefreshToken) == "" {
-		return handleError(c, pkg.ErrBadRequest.WithMessage("refresh_token is required"))
+	raw := h.refreshTokenFromRequest(c, req.RefreshToken)
+	if strings.TrimSpace(raw) == "" {
+		return handleError(c, pkg.ErrUnauthorized.WithMessage("refresh token is required"))
 	}
 
-	user, newRefresh, appErr := h.authSvc.RotateRefreshSession(c.UserContext(), req.RefreshToken, h.refreshTTL())
+	user, newRefresh, appErr := h.authSvc.RotateRefreshSession(c.UserContext(), raw, h.refreshTTL())
 	if appErr != nil {
 		return handleError(c, appErr)
 	}
@@ -108,6 +112,7 @@ func (h *AuthHandler) Refresh(c *fiber.Ctx) error {
 	if err != nil {
 		return handleError(c, pkg.ErrInternal.WithMessage("failed to sign auth token").WithCause(err))
 	}
+	h.setRefreshCookie(c, newRefresh)
 	return pkg.WriteSuccess(c, fiber.StatusOK, &dto.AuthCallbackResp{
 		Token:        token,
 		RefreshToken: newRefresh,
@@ -120,11 +125,14 @@ func (h *AuthHandler) Refresh(c *fiber.Ctx) error {
 // supplied refresh token and/or access token.
 func (h *AuthHandler) Logout(c *fiber.Ctx) error {
 	var req dto.LogoutReq
-	_ = c.BodyParser(&req)
+	if len(c.Body()) > 0 {
+		_ = c.BodyParser(&req)
+	}
+	rawRefresh := h.refreshTokenFromRequest(c, req.RefreshToken)
 
 	userID := uuid.Nil
-	if strings.TrimSpace(req.RefreshToken) != "" {
-		if uid, appErr := h.authSvc.UserIDByRefreshToken(c.UserContext(), req.RefreshToken); appErr == nil && uid != uuid.Nil {
+	if strings.TrimSpace(rawRefresh) != "" {
+		if uid, appErr := h.authSvc.UserIDByRefreshToken(c.UserContext(), rawRefresh); appErr == nil && uid != uuid.Nil {
 			userID = uid
 		}
 	}
@@ -138,7 +146,51 @@ func (h *AuthHandler) Logout(c *fiber.Ctx) error {
 			return handleError(c, appErr)
 		}
 	}
+	h.clearRefreshCookie(c)
 	return pkg.WriteSuccess(c, fiber.StatusOK, fiber.Map{"message": "logged out"})
+}
+
+func (h *AuthHandler) cookieSameSite() string {
+	if h.cfg != nil && h.cfg.Env == "production" {
+		return "None"
+	}
+	return "Lax"
+}
+
+func (h *AuthHandler) setRefreshCookie(c *fiber.Ctx, raw string) {
+	if raw == "" {
+		return
+	}
+	secure := h.cfg != nil && h.cfg.Env == "production"
+	c.Cookie(&fiber.Cookie{
+		Name:     "refresh_token",
+		Value:    raw,
+		Path:     "/",
+		HTTPOnly: true,
+		Secure:   secure,
+		SameSite: h.cookieSameSite(),
+		MaxAge:   int(h.refreshTTL().Seconds()),
+	})
+}
+
+func (h *AuthHandler) clearRefreshCookie(c *fiber.Ctx) {
+	c.Cookie(&fiber.Cookie{
+		Name:     "refresh_token",
+		Value:    "",
+		Path:     "/",
+		HTTPOnly: true,
+		Secure:   h.cfg != nil && h.cfg.Env == "production",
+		SameSite: h.cookieSameSite(),
+		MaxAge:   -1,
+		Expires:  time.Now().Add(-time.Hour),
+	})
+}
+
+func (h *AuthHandler) refreshTokenFromRequest(c *fiber.Ctx, bodyToken string) string {
+	if cookie := strings.TrimSpace(c.Cookies("refresh_token")); cookie != "" {
+		return cookie
+	}
+	return strings.TrimSpace(bodyToken)
 }
 
 func (h *AuthHandler) userIDFromAuthorization(header string) (uuid.UUID, bool) {
@@ -380,8 +432,8 @@ func (h *AuthHandler) completeOAuth(c *fiber.Ctx, providerUserID, email, fullNam
 		return c.Redirect(h.cfg.FrontendURL+"/login?error=token_failed", fiber.StatusTemporaryRedirect)
 	}
 
-	callbackURL := fmt.Sprintf("%s/auth/callback#token=%s&refresh_token=%s",
-		h.cfg.FrontendURL, url.QueryEscape(session.Token), url.QueryEscape(session.RefreshToken))
+	h.setRefreshCookie(c, session.RefreshToken)
+	callbackURL := fmt.Sprintf("%s/auth/callback", h.cfg.FrontendURL)
 	return c.Redirect(callbackURL, fiber.StatusTemporaryRedirect)
 }
 

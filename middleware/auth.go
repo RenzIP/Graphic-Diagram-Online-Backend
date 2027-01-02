@@ -117,6 +117,9 @@ func Auth(jwtSecret string, checkers ...SessionStateChecker) fiber.Handler {
 		if role, ok := claims["role"].(string); ok {
 			c.Locals("role", role)
 		}
+		if username, ok := claims["username"].(string); ok {
+			c.Locals("username", username)
+		}
 
 		return c.Next()
 	}

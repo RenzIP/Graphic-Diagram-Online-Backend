@@ -146,6 +146,7 @@ Blueprint deploy ada di `render.yaml` (auto-deploy saat push ke `main`). Binary 
 | GET | `/api/documents/:id/comments/members` | Anggota yang dapat disebut |
 | POST | `/api/documents/:id/comments` | Kirim komentar |
 | PUT/DELETE | `/api/comments/:id` | Ubah / hapus komentar |
+| POST | `/api/ws-ticket` | Terbitkan tiket WebSocket sekali pakai (30 detik) untuk satu dokumen |
 
 ### Admin global (role admin dari database)
 
@@ -162,11 +163,20 @@ Blueprint deploy ada di `render.yaml` (auto-deploy saat push ke `main`). Binary 
 
 ## WebSocket
 
+WebSocket tidak lagi menerima JWT di URL. Klien meminta tiket sekali pakai lewat
+`POST /api/ws-ticket` (header `Authorization: Bearer <access token>`, body
+`{"document_id":"<uuid>"}`), lalu tersambung dengan tiket tersebut:
+
 ```text
-ws://localhost:8080/ws/:documentId?token=<JWT>
+ws://localhost:8080/ws/:documentId?ticket=<tiket>
 ```
 
-Koneksi WebSocket memerlukan token JWT (dikirim sebagai query `?token=`), lalu otorisasi keanggotaan workspace diperiksa sebelum bergabung ke room dokumen.
+Tiket berumur 30 detik, disimpan di Redis (fallback in-memory), dan dihapus saat
+dipakai pertama kali. Otorisasi keanggotaan workspace tetap diperiksa saat koneksi.
+
+Refresh token sesi dikirim backend sebagai cookie `refresh_token` (`HttpOnly`,
+`SameSite=Lax` di development / `None; Secure` di production, `Path=/`), bukan di
+badan respons JSON; access token berumur 15 menit disimpan klien di memori.
 
 ## Catatan Rate Limit
 

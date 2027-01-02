@@ -9,53 +9,8 @@ import (
 
 	"github.com/gofiber/fiber/v2"
 	gws "github.com/gofiber/websocket/v2"
-	"github.com/golang-jwt/jwt/v5"
 	"github.com/google/uuid"
 )
-
-// JWTValidator validates JWT tokens for WebSocket authentication
-type JWTValidator struct {
-	Secret string
-}
-
-// ValidateToken parses and validates a JWT token, returning the user ID, role,
-// and username (from the "username" claim; empty if absent).
-func (v *JWTValidator) ValidateToken(tokenStr string) (userID uuid.UUID, role, username string, err error) {
-	token, err := jwt.Parse(tokenStr, func(t *jwt.Token) (interface{}, error) {
-		if _, ok := t.Method.(*jwt.SigningMethodHMAC); !ok {
-			return nil, fmt.Errorf("unexpected signing method: %v", t.Header["alg"])
-		}
-		return []byte(v.Secret), nil
-	})
-
-	if err != nil || !token.Valid {
-		return uuid.Nil, "", "", fmt.Errorf("invalid token: %w", err)
-	}
-
-	claims, ok := token.Claims.(jwt.MapClaims)
-	if !ok {
-		return uuid.Nil, "", "", fmt.Errorf("invalid token claims")
-	}
-
-	sub, ok := claims["sub"].(string)
-	if !ok || sub == "" {
-		return uuid.Nil, "", "", fmt.Errorf("missing sub claim")
-	}
-
-	userID, err = uuid.Parse(sub)
-	if err != nil {
-		return uuid.Nil, "", "", fmt.Errorf("invalid user ID in token: %w", err)
-	}
-
-	if r, ok := claims["role"].(string); ok {
-		role = r
-	}
-	if u, ok := claims["username"].(string); ok {
-		username = u
-	}
-
-	return userID, role, username, nil
-}
 
 // Authorizer resolves a user's role for a document's workspace and their
 // display name. Satisfied structurally by *service.DocumentService.
@@ -79,27 +34,36 @@ func UpgradeMiddleware() fiber.Handler {
 }
 
 // HandleWebSocket returns a Fiber handler for WebSocket connections.
-// authz may be nil (membership checks are then skipped), but in production
-// it should be a *service.DocumentService so only workspace members can join.
-func HandleWebSocket(hub *Hub, validator *JWTValidator, authz Authorizer) fiber.Handler {
+// Connections must present a single-use ticket issued by POST /api/ws-ticket
+// (query string `?ticket=`); long-lived access tokens are no longer accepted
+// in the WebSocket URL. authz may be nil (membership checks are then skipped),
+// but in production it should be a *service.DocumentService.
+func HandleWebSocket(hub *Hub, tickets TicketStore, authz Authorizer) fiber.Handler {
 	return gws.New(func(c *gws.Conn) {
-		// Extract token from query parameter
-		tokenStr := c.Query("token")
-		if tokenStr == "" {
-			log.Printf("[WS] Connection rejected: missing token")
-			c.Close()
-			return
-		}
-
-		// Validate JWT token
-		userID, role, username, err := validator.ValidateToken(tokenStr)
-		if err != nil {
-			log.Printf("[WS] Connection rejected: invalid token: %v", err)
-			c.Close()
-			return
-		}
-
 		documentID := c.Params("documentId")
+		ticketStr := c.Query("ticket")
+		if ticketStr == "" {
+			log.Printf("[WS] Connection rejected: missing ticket")
+			c.Close()
+			return
+		}
+		if tickets == nil {
+			log.Printf("[WS] Connection rejected: ticket store unavailable")
+			c.Close()
+			return
+		}
+		claims, ok := tickets.Consume(context.Background(), ticketStr)
+		if !ok || claims == nil {
+			log.Printf("[WS] Connection rejected: invalid or reused ticket")
+			c.Close()
+			return
+		}
+		if claims.DocumentID.String() != documentID {
+			log.Printf("[WS] Connection rejected: ticket document mismatch")
+			c.Close()
+			return
+		}
+		userID, role, username := claims.UserID, claims.Role, claims.Username
 
 		// Authorize: the user must be a member of the document's workspace.
 		// wsRole ("owner"/"editor"/"viewer") gates mutations below.

@@ -40,10 +40,11 @@ func main() {
 	}
 	log.Println("Connected to Supabase/PostgreSQL")
 
-	// Redis — optional. When present it backs node locks and presence;
-	// when absent the hub falls back to in-memory state.
+	// Redis — optional. When present it backs node locks, presence, and the
+	// shared single-use WebSocket ticket store issued by the REST API.
 	var lockSvc *redissvc.LockService
 	var presenceSvc *redissvc.PresenceService
+	var ticketStore ws.TicketStore = ws.NewMemoryTicketStore()
 	if cfg.RedisURL != "" {
 		rc, err := redissvc.Connect(cfg.RedisURL)
 		if err != nil {
@@ -52,6 +53,7 @@ func main() {
 			defer func() { _ = rc.Close() }()
 			lockSvc = redissvc.NewLockService(rc)
 			presenceSvc = redissvc.NewPresenceService(rc)
+			ticketStore = ws.NewTicketStore(rc)
 			log.Println("Connected to Redis")
 		}
 	}
@@ -63,8 +65,6 @@ func main() {
 	} else {
 		hub = ws.NewHub()
 	}
-
-	validator := &ws.JWTValidator{Secret: cfg.JWTSecret}
 
 	// Minimal DI needed only for the membership authorizer.
 	wsRepo := repository.NewWorkspaceRepo(database)
@@ -86,7 +86,7 @@ func main() {
 
 	// The one route this service exists for.
 	app.Use("/ws", ws.UpgradeMiddleware())
-	app.Get("/ws/:documentId", ws.HandleWebSocket(hub, validator, docSvc))
+	app.Get("/ws/:documentId", ws.HandleWebSocketTicket(hub, ticketStore, docSvc))
 
 	addr := fmt.Sprintf(":%s", cfg.Port)
 	log.Printf("🔌 GraDiOl WS listening on %s (env=%s)", addr, cfg.Env)

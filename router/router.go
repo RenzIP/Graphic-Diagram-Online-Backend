@@ -19,9 +19,10 @@ type Handlers struct {
 	Document          *handler.DocumentHandler
 	Comment           *handler.CommentHandler
 	Admin             *handler.AdminHandler
-	Hub               *ws.Hub          // WebSocket collaboration hub
-	Validator         *ws.JWTValidator // JWT validator for WebSocket auth
-	WSAuthz           ws.Authorizer    // resolves workspace membership/role for WS connections
+	Hub               *ws.Hub        // WebSocket collaboration hub
+	TicketStore       ws.TicketStore // single-use WS ticket store
+	WSTicket          *handler.WSTicketHandler
+	WSAuthz           ws.Authorizer // resolves workspace membership/role for WS connections
 	LoginRateLimit    fiber.Handler
 	RegisterRateLimit fiber.Handler
 	SessionState      middleware.SessionStateChecker
@@ -31,6 +32,7 @@ func Setup(app *fiber.App, cfg *config.Config, h Handlers) {
 	app.Use(middleware.Recover())
 	app.Use(middleware.RequestID())
 	app.Use(middleware.Logger())
+	app.Use(middleware.SecurityHeaders())
 	app.Use(middleware.CORS(cfg.FrontendURL))
 
 	api := app.Group("/api")
@@ -122,9 +124,12 @@ func Setup(app *fiber.App, cfg *config.Config, h Handlers) {
 		protected.Delete("/comments/:id", h.Comment.Delete)
 	}
 
-	// --- WebSocket endpoint for realtime collaboration ---
-	if h.Hub != nil && h.Validator != nil {
+	// --- WebSocket endpoint for realtime collaboration (one-time ticket) ---
+	if h.WSTicket != nil {
+		protected.Post("/ws-ticket", h.WSTicket.Issue)
+	}
+	if h.Hub != nil && h.TicketStore != nil {
 		app.Use("/ws", ws.UpgradeMiddleware())
-		app.Get("/ws/:documentId", ws.HandleWebSocket(h.Hub, h.Validator, h.WSAuthz))
+		app.Get("/ws/:documentId", ws.HandleWebSocketTicket(h.Hub, h.TicketStore, h.WSAuthz))
 	}
 }

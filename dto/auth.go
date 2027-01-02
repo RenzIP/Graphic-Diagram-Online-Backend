@@ -24,7 +24,7 @@ type ChangePasswordReq struct {
 
 type AuthCallbackResp struct {
 	Token        string       `json:"token"`
-	RefreshToken string       `json:"refresh_token,omitempty"`
+	RefreshToken string       `json:"-"`
 	ExpiresIn    int          `json:"expires_in,omitempty"`
 	User         AuthUserResp `json:"user"`
 }

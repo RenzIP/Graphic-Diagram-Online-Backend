@@ -90,8 +90,8 @@ func New() (*Instance, error) {
 		hub = ws.NewHub()
 	}
 
-	// --- JWT Validator for WebSocket ---
-	validator := &ws.JWTValidator{Secret: cfg.JWTSecret}
+	// --- Single-use WebSocket ticket store ---
+	ticketStore := ws.NewTicketStore(redisClient)
 
 	// --- Repository layer ---
 	userRepo := repository.NewUserRepo(database)
@@ -135,7 +135,8 @@ func New() (*Instance, error) {
 		Comment:           handler.NewCommentHandler(commentSvc, hub),
 		Admin:             handler.NewAdminHandler(database),
 		Hub:               hub,
-		Validator:         validator,
+		TicketStore:       ticketStore,
+		WSTicket:          handler.NewWSTicketHandler(ticketStore, docSvc, 30*time.Second),
 		WSAuthz:           docSvc,
 		LoginRateLimit:    loginRateLimit,
 		RegisterRateLimit: registerRateLimit,
