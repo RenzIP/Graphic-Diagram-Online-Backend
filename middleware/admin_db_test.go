@@ -31,6 +31,8 @@ func adminTestToken(t *testing.T, secret, sub, role string, includeRole bool) st
 		"sub": sub,
 		"iat": time.Now().Unix(),
 		"exp": time.Now().Add(time.Hour).Unix(),
+		"jti": "11111111-2222-4333-8444-555555555555",
+		"ver": 0,
 	}
 	if includeRole {
 		claims["role"] = role

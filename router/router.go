@@ -24,6 +24,7 @@ type Handlers struct {
 	WSAuthz           ws.Authorizer    // resolves workspace membership/role for WS connections
 	LoginRateLimit    fiber.Handler
 	RegisterRateLimit fiber.Handler
+	SessionState      middleware.SessionStateChecker
 }
 
 func Setup(app *fiber.App, cfg *config.Config, h Handlers) {
@@ -60,12 +61,18 @@ func Setup(app *fiber.App, cfg *config.Config, h Handlers) {
 	api.Post("/auth/register", registerHandlers...)
 	api.Post("/auth/login", loginHandlers...)
 
+	api.Post("/auth/refresh", h.Auth.Refresh)
+	api.Post("/auth/logout", h.Auth.Logout)
+	api.Post("/logout", h.Auth.Logout)
+	app.Post("/logout", h.Auth.Logout)
+
 	api.Get("/auth/google", h.Auth.GoogleLogin)
 	api.Get("/auth/google/callback", h.Auth.GoogleCallback)
 	api.Get("/auth/github", h.Auth.GitHubLogin)
 	api.Get("/auth/github/callback", h.Auth.GitHubCallback)
 
-	protected := api.Group("", middleware.Auth(cfg.JWTSecret))
+	authMiddleware := middleware.Auth(cfg.JWTSecret, h.SessionState)
+	protected := api.Group("", authMiddleware)
 
 	protected.Get("/auth/me", h.Auth.Me)
 	protected.Put("/auth/profile", h.Auth.UpdateProfile)

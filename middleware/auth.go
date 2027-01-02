@@ -1,6 +1,7 @@
 package middleware
 
 import (
+	"context"
 	"fmt"
 	"log"
 	"strings"
@@ -12,10 +13,21 @@ import (
 	"github.com/RenzIP/Graphic-Diagram-Online/pkg"
 )
 
+// SessionStateChecker verifies that a token's version matches the user's
+// current token_version and that the account is still active.
+type SessionStateChecker interface {
+	SessionState(ctx context.Context, userID uuid.UUID) (tokenVersion int, active bool, appErr *pkg.AppError)
+}
+
 // Auth returns a Fiber middleware that validates self-signed HS256 JWT tokens.
 // On success, it sets ctx.Locals("userId") to the UUID from the `sub` claim
-// and ctx.Locals("email") if present.
-func Auth(jwtSecret string) fiber.Handler {
+// and ctx.Locals("email") if present. When a SessionStateChecker is provided,
+// the token's jti/ver claims are required and checked against current state.
+func Auth(jwtSecret string, checkers ...SessionStateChecker) fiber.Handler {
+	var checker SessionStateChecker
+	if len(checkers) > 0 {
+		checker = checkers[0]
+	}
 	return func(c *fiber.Ctx) error {
 		// Extract the Bearer token from the Authorization header
 		authHeader := c.Get("Authorization")
@@ -61,6 +73,36 @@ func Auth(jwtSecret string) fiber.Handler {
 		userID, err := uuid.Parse(sub)
 		if err != nil {
 			return pkg.WriteError(c, pkg.ErrUnauthorized.WithMessage("invalid user ID in token"))
+		}
+
+		// Every session token must carry a unique session id (jti).
+		jti, _ := claims["jti"].(string)
+		if strings.TrimSpace(jti) == "" {
+			return pkg.WriteError(c, pkg.ErrUnauthorized.WithMessage("missing jti claim"))
+		}
+
+		// Token version is mandatory when a session state checker is configured.
+		version := 0
+		rawVersion, hasVersion := claims["ver"]
+		if hasVersion {
+			switch v := rawVersion.(type) {
+			case float64:
+				version = int(v)
+			case int:
+				version = v
+			default:
+				return pkg.WriteError(c, pkg.ErrUnauthorized.WithMessage("invalid token version claim"))
+			}
+		}
+		if checker != nil {
+			if !hasVersion {
+				return pkg.WriteError(c, pkg.ErrUnauthorized.WithMessage("missing token version claim"))
+			}
+			expected, active, appErr := checker.SessionState(c.UserContext(), userID)
+			if appErr != nil || !active || expected != version {
+				log.Printf("[Auth] session rejected user_id=%s reason=revoked_or_inactive", userID)
+				return pkg.WriteError(c, pkg.ErrUnauthorized.WithMessage("session is no longer valid"))
+			}
 		}
 
 		// Set user context for downstream handlers

@@ -109,6 +109,7 @@ create table if not exists user_profiles (
 	avatar text,
 	avatar_url text,
 	role text not null default 'user' check (role in ('admin', 'user')),
+	token_version integer not null default 0,
 	provider text default 'local',
 	provider_id text,
 	status text default 'active',
@@ -122,6 +123,7 @@ create table if not exists user_profiles (
 alter table user_profiles add column if not exists username text;
 alter table user_profiles add column if not exists password text;
 alter table user_profiles add column if not exists role text not null default 'user';
+alter table user_profiles add column if not exists token_version integer not null default 0;
 alter table user_profiles add column if not exists email text;
 alter table user_profiles add column if not exists name text;
 alter table user_profiles add column if not exists full_name text;
@@ -226,9 +228,22 @@ create table if not exists document_comments (
 create index if not exists idx_document_comments_document_id on document_comments(document_id);
 create index if not exists idx_document_comments_parent_id on document_comments(parent_id);
 create index if not exists idx_document_comments_author_id on document_comments(author_id);
+
+create table if not exists refresh_tokens (
+	id uuid primary key,
+	user_id uuid not null references user_profiles(id) on delete cascade,
+	token_hash text not null unique,
+	expires_at timestamptz not null,
+	revoked_at timestamptz,
+	created_at timestamptz not null default now()
+);
+
+create index if not exists idx_refresh_tokens_user_id on refresh_tokens(user_id);
+create index if not exists idx_refresh_tokens_expires_at on refresh_tokens(expires_at);
 `
 
 const dropSQL = `
+drop table if exists refresh_tokens cascade;
 drop table if exists document_comments cascade;
 drop table if exists documents cascade;
 drop table if exists projects cascade;

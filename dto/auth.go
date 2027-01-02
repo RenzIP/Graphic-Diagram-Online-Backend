@@ -23,19 +23,29 @@ type ChangePasswordReq struct {
 }
 
 type AuthCallbackResp struct {
-	Token string       `json:"token"`
-	User  AuthUserResp `json:"user"`
+	Token        string       `json:"token"`
+	RefreshToken string       `json:"refresh_token,omitempty"`
+	ExpiresIn    int          `json:"expires_in,omitempty"`
+	User         AuthUserResp `json:"user"`
+}
+
+type RefreshReq struct {
+	RefreshToken string `json:"refresh_token" validate:"required"`
+}
+
+type LogoutReq struct {
+	RefreshToken string `json:"refresh_token"`
 }
 
 type AuthUserResp struct {
-	ID        string  `json:"id"`
-	Name      *string `json:"name"`
-	Username  *string `json:"username"`
-	Email     *string `json:"email"`
-	Role      string  `json:"role"`
-	Provider  string  `json:"provider"`
-	Avatar    *string `json:"avatar"`
-	Status    string  `json:"status"`
+	ID       string  `json:"id"`
+	Name     *string `json:"name"`
+	Username *string `json:"username"`
+	Email    *string `json:"email"`
+	Role     string  `json:"role"`
+	Provider string  `json:"provider"`
+	Avatar   *string `json:"avatar"`
+	Status   string  `json:"status"`
 
 	// Keep existing ones for backward compatibility
 	FullName  *string `json:"full_name"`

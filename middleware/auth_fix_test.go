@@ -13,10 +13,12 @@ import (
 func makeToken(t *testing.T, secret, sub string) string {
 	t.Helper()
 	claims := jwt.MapClaims{
-		"sub": sub,
-		"iat": time.Now().Unix(),
-		"exp": time.Now().Add(time.Hour).Unix(),
+		"sub":  sub,
+		"iat":  time.Now().Unix(),
+		"exp":  time.Now().Add(time.Hour).Unix(),
 		"role": "user",
+		"jti":  "11111111-2222-4333-8444-555555555555",
+		"ver":  0,
 	}
 	tok := jwt.NewWithClaims(jwt.SigningMethodHS256, claims)
 	s, err := tok.SignedString([]byte(secret))
@@ -37,9 +39,9 @@ func TestAuth_AcceptsRawAndBearer(t *testing.T) {
 	})
 
 	cases := []struct {
-		name  string
-		auth  string
-		want  int
+		name string
+		auth string
+		want int
 	}{
 		{"raw token (Swagger/curl style)", makeToken(t, secret, sub), 200},
 		{"Bearer prefixed", "Bearer " + makeToken(t, secret, sub), 200},

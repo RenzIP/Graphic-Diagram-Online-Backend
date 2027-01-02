@@ -18,7 +18,7 @@ Backend service untuk **GraDiOl (Graphic Diagram Online)**, platform editor diag
 | GORM | ORM PostgreSQL |
 | PostgreSQL / Supabase | Database utama (hanya database; autentikasi bukan Supabase Auth) |
 | Redis | Presence tracking, node locks, pub/sub |
-| JWT HS256 (self-signed) + bcrypt | Autentikasi sesi (token 7 hari) dan hash password |
+| JWT HS256 (self-signed) + bcrypt | Autentikasi sesi (access token 15 menit + refresh token 7 hari berotasi) dan hash password |
 | OAuth 2.0 Google & GitHub | Login pihak ketiga |
 
 ## Fitur Utama
@@ -114,6 +114,8 @@ Blueprint deploy ada di `render.yaml` (auto-deploy saat push ke `main`). Binary 
 | GET | `/api/health` | Health check |
 | POST | `/api/auth/register`, `/api/register`, `/register` | Registrasi akun (alias) |
 | POST | `/api/auth/login`, `/api/login`, `/login` | Login akun (alias) |
+| POST | `/api/auth/refresh` | Rotasi refresh token dan terbitkan access token baru |
+| POST | `/api/auth/logout`, `/api/logout`, `/logout` | Cabut sesi akun (access token lama ditolak, refresh token dicabut) |
 | GET | `/api/auth/google` | Mulai OAuth Google |
 | GET | `/api/auth/google/callback` | Callback OAuth Google |
 | GET | `/api/auth/github` | Mulai OAuth GitHub |

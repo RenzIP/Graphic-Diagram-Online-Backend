@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
@@ -144,12 +145,23 @@ func (s *gormAdminStore) UpdateRole(ctx context.Context, actorID, targetID uuid.
 		if appErr := guardRoleChange(actorID, targetID, target.Role, next, int64(len(adminIDs))); appErr != nil {
 			return guardDetail(appErr, "target_id", targetID)
 		}
-		result := tx.Model(&model.UserProfile{}).Where("id = ?", targetID).Update("role", next)
+		now := time.Now()
+		result := tx.Model(&model.UserProfile{}).Where("id = ?", targetID).Updates(map[string]any{
+			"role":          next,
+			"token_version": gorm.Expr("token_version + 1"),
+			"updated_at":    now,
+		})
 		if result.Error != nil {
 			return result.Error
 		}
 		if result.RowsAffected == 0 {
 			return errAdminTargetNotFound
+		}
+		// Revoke all refresh tokens so the target's existing sessions cannot renew.
+		if err := tx.Model(&model.RefreshToken{}).
+			Where("user_id = ? AND revoked_at IS NULL", targetID).
+			Update("revoked_at", now).Error; err != nil {
+			return err
 		}
 		return nil
 	})

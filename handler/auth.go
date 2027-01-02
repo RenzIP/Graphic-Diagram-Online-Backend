@@ -1,8 +1,11 @@
 package handler
 
 import (
+	"context"
 	"fmt"
 	"log"
+	"net/url"
+	"strings"
 	"time"
 
 	"github.com/gofiber/fiber/v2"
@@ -48,9 +51,9 @@ func (h *AuthHandler) Register(c *fiber.Ctx) error {
 		return handleError(c, appErr)
 	}
 
-	resp, err := h.buildAuthSession(user)
-	if err != nil {
-		return handleError(c, pkg.ErrInternal.WithMessage("failed to sign auth token").WithCause(err))
+	resp, appErr := h.buildAuthSession(c.UserContext(), user)
+	if appErr != nil {
+		return handleError(c, appErr)
 	}
 
 	return pkg.WriteSuccess(c, fiber.StatusCreated, resp)
@@ -79,12 +82,98 @@ func (h *AuthHandler) Login(c *fiber.Ctx) error {
 		return handleError(c, appErr)
 	}
 
-	resp, err := h.buildAuthSession(user)
-	if err != nil {
-		return handleError(c, pkg.ErrInternal.WithMessage("failed to sign auth token").WithCause(err))
+	resp, appErr := h.buildAuthSession(c.UserContext(), user)
+	if appErr != nil {
+		return handleError(c, appErr)
 	}
 
 	return pkg.WriteSuccess(c, fiber.StatusOK, resp)
+}
+
+// Refresh rotates a refresh token and issues a new access token.
+func (h *AuthHandler) Refresh(c *fiber.Ctx) error {
+	var req dto.RefreshReq
+	if err := c.BodyParser(&req); err != nil {
+		return handleError(c, pkg.ErrBadRequest.WithMessage("invalid request body"))
+	}
+	if strings.TrimSpace(req.RefreshToken) == "" {
+		return handleError(c, pkg.ErrBadRequest.WithMessage("refresh_token is required"))
+	}
+
+	user, newRefresh, appErr := h.authSvc.RotateRefreshSession(c.UserContext(), req.RefreshToken, h.refreshTTL())
+	if appErr != nil {
+		return handleError(c, appErr)
+	}
+	token, err := h.signJWT(user.ID, usernameOf(user), user.Role, user.TokenVersion)
+	if err != nil {
+		return handleError(c, pkg.ErrInternal.WithMessage("failed to sign auth token").WithCause(err))
+	}
+	return pkg.WriteSuccess(c, fiber.StatusOK, &dto.AuthCallbackResp{
+		Token:        token,
+		RefreshToken: newRefresh,
+		ExpiresIn:    int(h.accessTTL().Seconds()),
+		User:         h.authSvc.UserResponse(user),
+	})
+}
+
+// Logout revokes all active sessions for the account identified by the
+// supplied refresh token and/or access token.
+func (h *AuthHandler) Logout(c *fiber.Ctx) error {
+	var req dto.LogoutReq
+	_ = c.BodyParser(&req)
+
+	userID := uuid.Nil
+	if strings.TrimSpace(req.RefreshToken) != "" {
+		if uid, appErr := h.authSvc.UserIDByRefreshToken(c.UserContext(), req.RefreshToken); appErr == nil && uid != uuid.Nil {
+			userID = uid
+		}
+	}
+	if userID == uuid.Nil {
+		if uid, ok := h.userIDFromAuthorization(c.Get("Authorization")); ok {
+			userID = uid
+		}
+	}
+	if userID != uuid.Nil {
+		if appErr := h.authSvc.RevokeAllSessions(c.UserContext(), userID); appErr != nil {
+			return handleError(c, appErr)
+		}
+	}
+	return pkg.WriteSuccess(c, fiber.StatusOK, fiber.Map{"message": "logged out"})
+}
+
+func (h *AuthHandler) userIDFromAuthorization(header string) (uuid.UUID, bool) {
+	if header == "" {
+		return uuid.Nil, false
+	}
+	parts := strings.SplitN(header, " ", 2)
+	tokenStr := ""
+	if len(parts) == 2 && strings.EqualFold(parts[0], "Bearer") {
+		tokenStr = parts[1]
+	} else if len(parts) == 1 {
+		tokenStr = parts[0]
+	}
+	if tokenStr == "" {
+		return uuid.Nil, false
+	}
+	token, err := jwt.Parse(tokenStr, func(t *jwt.Token) (any, error) {
+		if _, ok := t.Method.(*jwt.SigningMethodHMAC); !ok {
+			return nil, fmt.Errorf("unexpected signing method")
+		}
+		return []byte(h.cfg.JWTSecret), nil
+	})
+	if err != nil || !token.Valid {
+		return uuid.Nil, false
+	}
+	claims, ok := token.Claims.(jwt.MapClaims)
+	if !ok {
+		return uuid.Nil, false
+	}
+	sub, _ := claims["sub"].(string)
+	uid, err := uuid.Parse(sub)
+	if err != nil {
+		return uuid.Nil, false
+	}
+	return uid, true
 }
 
 // ChangePassword godoc
@@ -285,47 +374,72 @@ func (h *AuthHandler) completeOAuth(c *fiber.Ctx, providerUserID, email, fullNam
 		return c.Redirect(h.cfg.FrontendURL+"/login?error=profile_failed", fiber.StatusTemporaryRedirect)
 	}
 
-	// Use role and username from database! Also MUST use user.ID in case it was linked to an existing account!
-	var username string
-	if user.Username != nil {
-		username = *user.Username
-	} else {
-		username = usernameForToken(email, fullName, user.ID)
-	}
-
-	token, err := h.signJWT(user.ID, username, user.Role)
-	if err != nil {
+	// Use the database profile (role/username/token_version) for the session.
+	session, appErr := h.buildAuthSession(c.UserContext(), user)
+	if appErr != nil {
 		return c.Redirect(h.cfg.FrontendURL+"/login?error=token_failed", fiber.StatusTemporaryRedirect)
 	}
 
-	callbackURL := fmt.Sprintf("%s/auth/callback#token=%s", h.cfg.FrontendURL, token)
+	callbackURL := fmt.Sprintf("%s/auth/callback#token=%s&refresh_token=%s",
+		h.cfg.FrontendURL, url.QueryEscape(session.Token), url.QueryEscape(session.RefreshToken))
 	return c.Redirect(callbackURL, fiber.StatusTemporaryRedirect)
 }
 
-func (h *AuthHandler) buildAuthSession(user *model.UserProfile) (*dto.AuthCallbackResp, error) {
-	var username string
-	if user.Username != nil {
-		username = *user.Username
-	}
-	token, err := h.signJWT(user.ID, username, user.Role)
+func (h *AuthHandler) buildAuthSession(ctx context.Context, user *model.UserProfile) (*dto.AuthCallbackResp, *pkg.AppError) {
+	token, err := h.signJWT(user.ID, usernameOf(user), user.Role, user.TokenVersion)
 	if err != nil {
-		return nil, err
+		return nil, pkg.ErrInternal.WithMessage("failed to sign auth token").WithCause(err)
+	}
+	refresh, appErr := h.authSvc.CreateRefreshSession(ctx, user.ID, h.refreshTTL())
+	if appErr != nil {
+		return nil, appErr
 	}
 
 	return &dto.AuthCallbackResp{
-		Token: token,
-		User:  h.authSvc.UserResponse(user),
+		Token:        token,
+		RefreshToken: refresh,
+		ExpiresIn:    int(h.accessTTL().Seconds()),
+		User:         h.authSvc.UserResponse(user),
 	}, nil
 }
 
-func (h *AuthHandler) signJWT(userID uuid.UUID, username, role string) (string, error) {
+func usernameOf(user *model.UserProfile) string {
+	if user == nil {
+		return ""
+	}
+	if user.Username != nil && *user.Username != "" {
+		return *user.Username
+	}
+	if user.Email != nil && *user.Email != "" {
+		return *user.Email
+	}
+	return user.ID.String()
+}
+
+func (h *AuthHandler) accessTTL() time.Duration {
+	if h.cfg != nil && h.cfg.AccessTokenTTL > 0 {
+		return h.cfg.AccessTokenTTL
+	}
+	return 15 * time.Minute
+}
+
+func (h *AuthHandler) refreshTTL() time.Duration {
+	if h.cfg != nil && h.cfg.RefreshTokenTTL > 0 {
+		return h.cfg.RefreshTokenTTL
+	}
+	return 7 * 24 * time.Hour
+}
+
+func (h *AuthHandler) signJWT(userID uuid.UUID, username, role string, tokenVersion int) (string, error) {
 	now := time.Now()
 	claims := jwt.MapClaims{
 		"sub":      userID.String(),
 		"username": username,
 		"role":     role,
 		"iat":      now.Unix(),
-		"exp":      now.Add(7 * 24 * time.Hour).Unix(),
+		"exp":      now.Add(h.accessTTL()).Unix(),
+		"jti":      uuid.NewString(),
+		"ver":      tokenVersion,
 	}
 	token := jwt.NewWithClaims(jwt.SigningMethodHS256, claims)
 	return token.SignedString([]byte(h.cfg.JWTSecret))

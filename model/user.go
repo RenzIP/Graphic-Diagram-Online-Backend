@@ -16,6 +16,7 @@ type UserProfile struct {
 	ProviderID      *string    `json:"provider_id,omitempty"`
 	Avatar          *string    `json:"avatar,omitempty" gorm:"column:avatar"`
 	Role            string     `json:"role" gorm:"not null;default:user"`
+	TokenVersion    int        `json:"-" gorm:"not null;default:0"`
 	Status          string     `json:"status" gorm:"default:active"`
 	EmailVerifiedAt *time.Time `json:"email_verified_at,omitempty"`
 	RememberToken   *string    `json:"-"`

@@ -95,13 +95,14 @@ func New() (*Instance, error) {
 
 	// --- Repository layer ---
 	userRepo := repository.NewUserRepo(database)
+	sessionRepo := repository.NewRefreshTokenRepo(database)
 	wsRepo := repository.NewWorkspaceRepo(database)
 	projRepo := repository.NewProjectRepo(database)
 	docRepo := repository.NewDocumentRepo(database)
 	commentRepo := repository.NewCommentRepo(database)
 
 	// --- Service layer ---
-	authSvc := service.NewAuthService(userRepo)
+	authSvc := service.NewAuthService(userRepo, sessionRepo)
 	wsSvc := service.NewWorkspaceService(wsRepo, userRepo)
 	projSvc := service.NewProjectService(projRepo, wsSvc)
 	docSvc := service.NewDocumentService(docRepo, projRepo, wsSvc)
@@ -138,6 +139,7 @@ func New() (*Instance, error) {
 		WSAuthz:           docSvc,
 		LoginRateLimit:    loginRateLimit,
 		RegisterRateLimit: registerRateLimit,
+		SessionState:      authSvc,
 	}
 
 	// Fiber app

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
@@ -91,15 +92,56 @@ func (r *UserRepo) UpdatePassword(ctx context.Context, id uuid.UUID, password st
 	result := r.db.WithContext(ctx).
 		Model(&model.UserProfile{}).
 		Where("id = ?", id).
-		Update("password", password)
+		Updates(map[string]any{
+			"password":      password,
+			"token_version": gorm.Expr("token_version + 1"),
+			"updated_at":    time.Now(),
+		})
 	if result.Error != nil {
-		return pkg.ErrInternal.WithMessage("failed to update password")
+		return pkg.ErrInternal.WithMessage("failed to update password").WithCause(result.Error)
 	}
 	if result.RowsAffected == 0 {
 		return pkg.ErrNotFound.WithMessage("user not found")
 	}
 
 	return nil
+}
+
+// IncrementTokenVersion revokes every access token previously issued to a
+// user by bumping the token_version claim expected by the auth middleware.
+func (r *UserRepo) IncrementTokenVersion(ctx context.Context, id uuid.UUID) *pkg.AppError {
+	result := r.db.WithContext(ctx).
+		Model(&model.UserProfile{}).
+		Where("id = ?", id).
+		UpdateColumn("token_version", gorm.Expr("token_version + 1"))
+	if result.Error != nil {
+		return pkg.ErrInternal.WithMessage("failed to revoke user sessions").WithCause(result.Error)
+	}
+	if result.RowsAffected == 0 {
+		return pkg.ErrNotFound.WithMessage("user not found")
+	}
+	return nil
+}
+
+// SessionState returns the user's current token_version and status for
+// session validation in the auth middleware.
+func (r *UserRepo) SessionState(ctx context.Context, id uuid.UUID) (int, string, *pkg.AppError) {
+	var row struct {
+		TokenVersion int
+		Status       string
+	}
+	err := r.db.WithContext(ctx).
+		Model(&model.UserProfile{}).
+		Select("token_version, status").
+		Where("id = ?", id).
+		Take(&row).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return 0, "", nil
+	}
+	if err != nil {
+		return 0, "", pkg.ErrInternal.WithMessage("failed to check session state").WithCause(err)
+	}
+	return row.TokenVersion, row.Status, nil
 }
 
 func (r *UserRepo) Upsert(ctx context.Context, user *model.UserProfile) (*model.UserProfile, *pkg.AppError) {

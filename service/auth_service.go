@@ -16,10 +16,121 @@ import (
 
 type AuthService struct {
 	userRepo *repository.UserRepo
+	sessions *repository.RefreshTokenRepo
 }
 
-func NewAuthService(userRepo *repository.UserRepo) *AuthService {
-	return &AuthService{userRepo: userRepo}
+func NewAuthService(userRepo *repository.UserRepo, sessionRepo *repository.RefreshTokenRepo) *AuthService {
+	return &AuthService{userRepo: userRepo, sessions: sessionRepo}
+}
+
+// SessionState returns the user's current token_version and whether the account
+// is active. Used by auth middleware to reject revoked tokens.
+func (s *AuthService) SessionState(ctx context.Context, userID uuid.UUID) (int, bool, *pkg.AppError) {
+	version, status, appErr := s.userRepo.SessionState(ctx, userID)
+	if appErr != nil {
+		return 0, false, appErr
+	}
+	return version, strings.EqualFold(status, "active"), nil
+}
+
+// CreateRefreshSession creates a new opaque refresh token for the user and
+// stores only its hash in the database.
+func (s *AuthService) CreateRefreshSession(ctx context.Context, userID uuid.UUID, ttl time.Duration) (string, *pkg.AppError) {
+	if s.sessions == nil {
+		return "", pkg.ErrInternal.WithMessage("session store unavailable")
+	}
+	raw, hash, err := repository.GenerateRefreshToken()
+	if err != nil {
+		return "", pkg.ErrInternal.WithMessage("failed to generate refresh token").WithCause(err)
+	}
+	if appErr := s.sessions.Create(ctx, userID, hash, time.Now().Add(ttl)); appErr != nil {
+		return "", appErr
+	}
+	return raw, nil
+}
+
+// RotateRefreshSession validates a refresh token, rotates it (revoking the old
+// one and issuing a new one), and returns the user plus the new raw token.
+// Reuse of an already-rotated token revokes every session for that user.
+func (s *AuthService) RotateRefreshSession(ctx context.Context, raw string, ttl time.Duration) (*model.UserProfile, string, *pkg.AppError) {
+	if strings.TrimSpace(raw) == "" {
+		return nil, "", pkg.ErrUnauthorized.WithMessage("refresh token is required")
+	}
+	if s.sessions == nil {
+		return nil, "", pkg.ErrInternal.WithMessage("session store unavailable")
+	}
+	hash := repository.HashRefreshToken(raw)
+	row, appErr := s.sessions.FindByHash(ctx, hash)
+	if appErr != nil {
+		return nil, "", appErr
+	}
+	if row == nil {
+		return nil, "", pkg.ErrUnauthorized.WithMessage("invalid refresh token")
+	}
+	now := time.Now()
+	if row.RevokedAt != nil {
+		_ = s.RevokeAllSessions(ctx, row.UserID)
+		return nil, "", pkg.ErrUnauthorized.WithMessage("refresh token already used")
+	}
+	if !now.Before(row.ExpiresAt) {
+		_ = s.sessions.RevokeToken(ctx, hash, now)
+		return nil, "", pkg.ErrUnauthorized.WithMessage("refresh token expired")
+	}
+
+	user, appErr := s.userRepo.FindByID(ctx, row.UserID)
+	if appErr != nil {
+		return nil, "", appErr
+	}
+	if user == nil || !strings.EqualFold(user.Status, "active") {
+		return nil, "", pkg.ErrUnauthorized.WithMessage("akun tidak aktif")
+	}
+
+	rawNew, hashNew, err := repository.GenerateRefreshToken()
+	if err != nil {
+		return nil, "", pkg.ErrInternal.WithMessage("failed to generate refresh token").WithCause(err)
+	}
+	next := &model.RefreshToken{
+		ID:        uuid.New(),
+		UserID:    row.UserID,
+		TokenHash: hashNew,
+		ExpiresAt: now.Add(ttl),
+		CreatedAt: now,
+	}
+	if appErr := s.sessions.RotateAtomically(ctx, row.ID, next, now); appErr != nil {
+		if appErr.HTTPStatus == 401 {
+			_ = s.RevokeAllSessions(ctx, row.UserID)
+		}
+		return nil, "", appErr
+	}
+	return user, rawNew, nil
+}
+
+// UserIDByRefreshToken resolves the owner of a refresh token without rotating it.
+func (s *AuthService) UserIDByRefreshToken(ctx context.Context, raw string) (uuid.UUID, *pkg.AppError) {
+	if s.sessions == nil || strings.TrimSpace(raw) == "" {
+		return uuid.Nil, nil
+	}
+	row, appErr := s.sessions.FindByHash(ctx, repository.HashRefreshToken(raw))
+	if appErr != nil {
+		return uuid.Nil, appErr
+	}
+	if row == nil {
+		return uuid.Nil, nil
+	}
+	return row.UserID, nil
+}
+
+// RevokeAllSessions revokes every refresh token and access token for a user.
+func (s *AuthService) RevokeAllSessions(ctx context.Context, userID uuid.UUID) *pkg.AppError {
+	if userID == uuid.Nil {
+		return nil
+	}
+	if s.sessions != nil {
+		if appErr := s.sessions.RevokeAllForUser(ctx, userID, time.Now()); appErr != nil {
+			return appErr
+		}
+	}
+	return s.userRepo.IncrementTokenVersion(ctx, userID)
 }
 
 func (s *AuthService) GetProfile(ctx context.Context, userID uuid.UUID) (*dto.AuthMeResp, *pkg.AppError) {
@@ -172,7 +283,15 @@ func (s *AuthService) ChangePassword(ctx context.Context, userID uuid.UUID, req 
 		return pkg.ErrInternal.WithMessage("Gagal mengamankan kata sandi.")
 	}
 
-	return s.userRepo.UpdatePassword(ctx, userID, string(passwordHash))
+	if appErr := s.userRepo.UpdatePassword(ctx, userID, string(passwordHash)); appErr != nil {
+		return appErr
+	}
+	if s.sessions != nil {
+		if appErr := s.sessions.RevokeAllForUser(ctx, userID, time.Now()); appErr != nil {
+			return appErr
+		}
+	}
+	return nil
 }
 
 func (s *AuthService) UserResponse(user *model.UserProfile) dto.AuthUserResp {

@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"strconv"
+	"time"
 
 	"github.com/joho/godotenv"
 )
@@ -27,7 +28,9 @@ type Config struct {
 	DatabaseURL string
 
 	// JWT (self-signed)
-	JWTSecret string
+	JWTSecret       string
+	AccessTokenTTL  time.Duration
+	RefreshTokenTTL time.Duration
 
 	// OAuth — Google. RedirectURI is optional; when empty it falls back to
 	// BackendURL + /api/auth/google/callback (the original behaviour).
@@ -66,6 +69,8 @@ func Load() (*Config, error) {
 		Env:                getEnv("ENV", "development"),
 		DatabaseURL:        getEnv("SUPABASE_DATABASE_URL", getEnv("DATABASE_URL", "postgres://postgres:postgres@localhost:5432/gradiol")),
 		JWTSecret:          getEnv("JWT_SECRET", "dev-secret-change-me"),
+		AccessTokenTTL:     time.Duration(getEnvInt("JWT_ACCESS_TTL_MINUTES", 15)) * time.Minute,
+		RefreshTokenTTL:    time.Duration(getEnvInt("JWT_REFRESH_TTL_HOURS", 168)) * time.Hour,
 		GoogleClientID:     getEnv("GOOGLE_CLIENT_ID", ""),
 		GoogleClientSecret: getEnv("GOOGLE_CLIENT_SECRET", ""),
 		GoogleRedirectURI:  getEnv("GOOGLE_REDIRECT_URI", ""),
